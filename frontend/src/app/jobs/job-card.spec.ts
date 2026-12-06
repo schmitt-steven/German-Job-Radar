@@ -61,10 +61,19 @@ describe('JobCard', () => {
     expect(text(await render(job({ publishedAt: '2020-03-01' })))).toContain('01.03.2020');
   });
 
-  it('shows the status only once applied or rejected', async () => {
-    expect(text(await render(job()))).not.toContain('Beworben');
-    expect(text(await render(job({ status: 'APPLIED' })))).toContain('· Beworben');
-    expect(text(await render(job({ status: 'REJECTED' })))).toContain('· Absage');
+  it('tags the status beside the title once applied', async () => {
+    const tag = (element: HTMLElement) => element.querySelector('.title-row .badge-tag');
+
+    expect(tag(await render(job()))).toBeNull();
+    expect(tag(await render(job({ status: 'APPLIED' })))?.textContent).toBe('Beworben');
+
+    const offered = tag(await render(job({ status: 'OFFERED' })));
+    expect(offered?.textContent).toBe('Zusage');
+    expect(offered?.classList).toContain('status-offered');
+
+    const rejected = tag(await render(job({ status: 'REJECTED' })));
+    expect(rejected?.textContent).toBe('Absage');
+    expect(rejected?.classList).toContain('status-rejected');
   });
 
   it('marks new jobs', async () => {

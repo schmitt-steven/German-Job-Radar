@@ -3,11 +3,16 @@ import { JobStatus, JobSummary } from './job-types';
 import { Icon } from '../icons/icon';
 import { SOURCE_LABELS, formatPublishedAt } from './job-format';
 
-const STATUS_LABELS: Record<JobStatus, string | null> = {
+interface StatusTag {
+  label: string;
+  kind: 'applied' | 'offered' | 'rejected';
+}
+
+const STATUS_TAGS: Record<JobStatus, StatusTag | null> = {
   NOT_APPLIED: null,
-  APPLIED: 'Beworben',
-  OFFERED: 'Zusage',
-  REJECTED: 'Absage',
+  APPLIED: { label: 'Beworben', kind: 'applied' },
+  OFFERED: { label: 'Zusage', kind: 'offered' },
+  REJECTED: { label: 'Absage', kind: 'rejected' },
 };
 
 @Component({
@@ -24,6 +29,12 @@ const STATUS_LABELS: Record<JobStatus, string | null> = {
       <button class="title" type="button" [attr.aria-current]="isSelected() ? 'true' : null">
         {{ job().title }}
       </button>
+      @if (job().isNew) {
+        <span class="badge badge-new">NEU</span>
+      }
+      @if (statusTag(); as status) {
+        <span class="badge badge-tag" [class]="'status-' + status.kind">{{ status.label }}</span>
+      }
       @if (job().isTemporaryAgencyWork) {
         <span
           class="badge badge-neutral"
@@ -34,9 +45,6 @@ const STATUS_LABELS: Record<JobStatus, string | null> = {
       @if (isOfflineBadgeShown() && !job().isOnline) {
         <span class="badge-outline">Nicht mehr online</span>
       }
-      @if (job().isNew) {
-        <span class="badge badge-new">NEU</span>
-      }
     </span>
     <span class="meta">
       <span class="item"><app-icon name="building" [size]="16" /><span>{{ job().company }}</span></span>
@@ -44,10 +52,6 @@ const STATUS_LABELS: Record<JobStatus, string | null> = {
       <span class="item"><app-icon name="link" [size]="16" /><span>{{ sourceLabel() }}</span></span>
       @if (dateLabel(); as date) {
         <span class="item"><app-icon name="calendar" [size]="16" /><span>{{ date }}</span></span>
-      }
-      @if (statusLabel(); as status) {
-        <span class="separator" aria-hidden="true">·</span>
-        <span>{{ status }}</span>
       }
     </span>
   `,
@@ -177,10 +181,6 @@ const STATUS_LABELS: Record<JobStatus, string | null> = {
       color: var(--text-muted);
     }
 
-    .separator {
-      color: var(--text-dimmer);
-    }
-
     .badge {
       flex: none;
       display: inline-flex;
@@ -201,13 +201,26 @@ const STATUS_LABELS: Record<JobStatus, string | null> = {
     }
 
     /* Lowercase text needs a larger size and no tracking to stay legible at this height. */
-    .badge-neutral {
+    .badge-neutral,
+    .badge-tag {
       padding: 0 var(--space-1-5);
       background: rgba(255, 255, 255, 0.1);
       font-size: var(--text-xs);
       font-weight: 500;
       letter-spacing: normal;
       color: var(--text-secondary);
+    }
+
+    /* Zusage in the fit-high mint, Absage in the red. The paler mint needs the stronger tint. */
+    .status-offered {
+      background: rgba(163, 217, 184, 0.24);
+      /* Lighter than --fit-high, which is too close to its own tint to read. */
+      color: #d2f0dd;
+    }
+
+    .status-rejected {
+      background: rgba(229, 115, 111, 0.14);
+      color: var(--red-text);
     }
 
     .badge-outline {
@@ -240,7 +253,7 @@ export class JobCard {
   readonly isSelected = input(false);
   readonly selected = output<void>();
 
-  readonly statusLabel = computed(() => STATUS_LABELS[this.job().status]);
+  readonly statusTag = computed(() => STATUS_TAGS[this.job().status]);
   readonly sourceLabel = computed(() => {
     const sources = this.job().sources;
     return sources.length > 1
