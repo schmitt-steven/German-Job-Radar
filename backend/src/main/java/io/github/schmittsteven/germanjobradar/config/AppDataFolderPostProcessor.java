@@ -17,6 +17,10 @@ public class AppDataFolderPostProcessor implements EnvironmentPostProcessor {
 
 	@Override
 	public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
+		// Set by tests, so they never touch the real database
+		if (environment.containsProperty("jobradar.data-dir")) {
+			return;
+		}
 		Path dir = resolveDataDir();
 		try {
 			Files.createDirectories(dir);

@@ -140,13 +140,15 @@ describe('JobDetails', () => {
     expect(link?.href).toBe('https://example.test/job/101');
   });
 
-  it('says since when a posting is gone and badges a job that is offline', async () => {
+  it('says since when a posting is gone, without a badge for the offline job', async () => {
     await open(
       detail({ isOnline: false, postings: [posting({ goneAt: '2026-10-03T08:30:00Z' })] }),
     );
 
-    expect(element.textContent).toContain('nicht mehr online seit 3. Okt.');
-    expect(element.querySelector('.badge-outline')?.textContent).toBe('Nicht mehr online');
+    expect(element.querySelector('.sources .gone')?.textContent).toBe(
+      '(nicht mehr Online seit 3. Okt.)',
+    );
+    expect(element.textContent).not.toContain('Nicht mehr online');
   });
 
   it('says nothing about an online posting', async () => {
@@ -247,6 +249,7 @@ describe('JobDetails', () => {
       button('heart').click();
       TestBed.tick();
       expect(button('heart').disabled).toBe(true);
+      expect(button('heart').getAttribute('aria-busy')).toBe('true');
       const request = http.expectOne('/api/jobs/1');
       expect(request.request.body).toEqual({ reaction: 'HEARTED' });
       request.flush(summary({ reaction: 'HEARTED' }));
@@ -294,44 +297,66 @@ describe('JobDetails', () => {
         .map((step) => step.textContent?.trim() ?? '');
     }
 
-    it('shows the three steps with the current one pressed', async () => {
+    function reachedSteps(): boolean[] {
+      return steps().map((step) => step.classList.contains('reached'));
+    }
+
+    /** The fills in page order: both straight lines, then the fork to Zusage and to Absage. */
+    function reachedLines(): boolean[] {
+      return [...element.querySelectorAll('.status .fill')].map((line) =>
+        line.classList.contains('reached'),
+      );
+    }
+
+    it('shows the four steps with the current one pressed', async () => {
       await open(detail());
 
       expect(steps().map((step) => step.textContent?.trim())).toEqual([
         'Nicht beworben',
         'Beworben',
-        'Abgelehnt',
+        'Zusage',
+        'Absage',
       ]);
       expect(pressed()).toEqual(['Nicht beworben']);
+      expect(reachedSteps()).toEqual([true, false, false, false]);
+      expect(reachedLines()).toEqual([false, false, false, false]);
     });
 
-    it('marks the steps up to the current one as reached', async () => {
+    it('reaches beworben but neither outcome while applied', async () => {
       await open(detail({ status: 'APPLIED' }));
 
       expect(pressed()).toEqual(['Beworben']);
-      expect(steps().map((step) => step.classList.contains('reached'))).toEqual([
-        true,
-        true,
-        false,
-      ]);
-      expect(
-        [...element.querySelectorAll('.status .connector')].map((c) =>
-          c.classList.contains('reached'),
-        ),
-      ).toEqual([true, false]);
+      expect(reachedSteps()).toEqual([true, true, false, false]);
+      expect(reachedLines()).toEqual([true, false, false, false]);
+    });
+
+    it('reaches only the branch to Zusage once offered', async () => {
+      await open(detail({ status: 'OFFERED' }));
+
+      expect(pressed()).toEqual(['Zusage']);
+      expect(reachedSteps()).toEqual([true, true, true, false]);
+      expect(reachedLines()).toEqual([true, true, true, false]);
+    });
+
+    it('reaches only the branch to Absage once rejected', async () => {
+      await open(detail({ status: 'REJECTED' }));
+
+      expect(pressed()).toEqual(['Absage']);
+      expect(reachedSteps()).toEqual([true, true, false, true]);
+      expect(reachedLines()).toEqual([true, true, false, true]);
     });
 
     it('saves the step that is clicked and shows it once saved', async () => {
       await open(detail());
 
-      steps()[2].click();
+      steps()[3].click();
       TestBed.tick();
       const request = http.expectOne('/api/jobs/1');
       expect(request.request.body).toEqual({ status: 'REJECTED' });
       request.flush(summary({ status: 'REJECTED' }));
       await fixture.whenStable();
 
-      expect(pressed()).toEqual(['Abgelehnt']);
+      expect(pressed()).toEqual(['Absage']);
       expect(refresh).toHaveBeenCalled();
     });
 

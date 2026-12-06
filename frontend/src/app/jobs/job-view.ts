@@ -12,6 +12,7 @@ const JOB_VIEWS: readonly JobView[] = [
   'NEW',
   'UNSEEN',
   'APPLIED',
+  'OFFERED',
   'REJECTED',
   'EXCLUDED',
   'HEARTED',

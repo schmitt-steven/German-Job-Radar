@@ -34,7 +34,8 @@ const TITLES: Record<JobView, string> = {
   UNSEEN: 'Ungesehen',
   HEARTED: 'Gemerkt',
   APPLIED: 'Beworben',
-  REJECTED: 'Abgelehnt',
+  OFFERED: 'Zusage',
+  REJECTED: 'Absage',
   EXCLUDED: 'Ausgeschlossen',
   OFFLINE: 'Nicht mehr online',
   SORTED_OUT: 'Von KI aussortiert',
@@ -162,7 +163,7 @@ export class JobList {
   readonly location = signal<string | null>(null);
 
   readonly isOfflineBadgeShown = computed(() =>
-    ['HEARTED', 'APPLIED', 'REJECTED'].includes(this.currentView()),
+    ['HEARTED', 'APPLIED', 'OFFERED', 'REJECTED'].includes(this.currentView()),
   );
 
   /** The query once typing paused, so not every keystroke loads the jobs. A cleared one applies at once. */

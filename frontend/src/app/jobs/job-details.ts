@@ -7,32 +7,25 @@ import { StatusService } from '../status/status-service';
 import { SOURCE_LABELS, formatGoneAt, formatPublishedAt } from './job-format';
 import { JobChanges } from './job-changes';
 import { SourceType } from '../status/status-types';
-import { JobPosting, JobStatus, JobSummary } from './job-types';
+import { JobPosting, JobSummary } from './job-types';
 import { SelectedJob } from './selected-job';
-
-const STEPS: readonly { status: JobStatus; label: string }[] = [
-  { status: 'NOT_APPLIED', label: 'Nicht beworben' },
-  { status: 'APPLIED', label: 'Beworben' },
-  { status: 'REJECTED', label: 'Abgelehnt' },
-];
+import { StatusStepper } from './status-stepper';
 
 @Component({
   selector: 'section[app-job-details]',
-  imports: [DescriptionText, EmptyState, Icon],
+  imports: [DescriptionText, EmptyState, Icon, StatusStepper],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (shown(); as shown) {
       <header>
         <div class="title-row">
           <h2>{{ shown.title }}</h2>
-          @if (!shown.isOnline) {
-            <span class="badge-outline">Nicht mehr online</span>
-          }
           <div class="reactions">
             <button
               class="btn-soft heart"
               type="button"
               [attr.aria-pressed]="shown.reaction === 'HEARTED'"
+              [attr.aria-busy]="changes.savingId() === shown.id"
               [disabled]="changes.savingId() === shown.id"
               (click)="changes.toggleReaction(shown, 'HEARTED')"
             >
@@ -43,6 +36,7 @@ const STEPS: readonly { status: JobStatus; label: string }[] = [
               class="exclude"
               type="button"
               [attr.aria-pressed]="shown.reaction === 'EXCLUDED'"
+              [attr.aria-busy]="changes.savingId() === shown.id"
               [disabled]="changes.savingId() === shown.id"
               (click)="changes.toggleReaction(shown, 'EXCLUDED')"
             >
@@ -94,29 +88,13 @@ const STEPS: readonly { status: JobStatus; label: string }[] = [
 
       <section class="status" role="group" aria-label="Status">
         <h3>Status</h3>
-        <div class="steps">
-          @for (step of steps; track step.status; let i = $index) {
-            @if (i > 0) {
-              <span
-                class="connector"
-                [class.reached]="i <= currentStep()"
-                aria-hidden="true"
-              ></span>
-            }
-            <button
-              class="step"
-              type="button"
-              [class.reached]="i <= currentStep()"
-              [class.rejected]="step.status === 'REJECTED'"
-              [attr.aria-pressed]="i === currentStep()"
-              [disabled]="changes.savingId() === shown.id"
-              (click)="changes.setStatus(shown, step.status)"
-            >
-              <span class="node"></span>
-              <span>{{ step.label }}</span>
-            </button>
-          }
-        </div>
+        <div
+          app-status-stepper
+          [status]="shown.status"
+          [jobId]="shown.id"
+          [isDisabled]="changes.savingId() === shown.id"
+          (statusChange)="changes.setStatus(shown, $event)"
+        ></div>
       </section>
 
       <section
@@ -140,13 +118,13 @@ const STEPS: readonly { status: JobStatus; label: string }[] = [
             <app-description-text [text]="text" />
           } @else if (detail.descriptionError) {
             <p>
-              Beschreibung konnte nicht geladen werden ·
+              Beschreibung konnte nicht geladen werden <span class="dot">·</span>
               <button class="link" type="button" (click)="job.reload()">Erneut versuchen</button>
             </p>
           }
         } @else if (job.error()) {
           <p role="alert">
-            Beschreibung konnte nicht geladen werden ·
+            Beschreibung konnte nicht geladen werden <span class="dot">·</span>
             <button class="link" type="button" (click)="job.reload()">Erneut versuchen</button>
           </p>
         } @else {
@@ -199,6 +177,10 @@ const STEPS: readonly { status: JobStatus; label: string }[] = [
       /* A word wider than the panel hyphenates, or breaks as a last resort. */
       hyphens: auto;
       overflow-wrap: break-word;
+    }
+
+    .dot {
+      padding-inline: var(--space-1);
     }
 
     .reactions {
@@ -300,83 +282,12 @@ const STEPS: readonly { status: JobStatus; label: string }[] = [
       line-height: 1.2;
     }
 
-    .steps {
-      display: flex;
-      align-items: center;
-    }
-
-    .step {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      height: 36px;
-      padding: 0 var(--space-1);
-      border: 0;
-      background: none;
-      font-size: var(--text-sm);
-      color: var(--text-dim);
-      cursor: pointer;
-    }
-
-    .step:disabled {
-      cursor: progress;
-    }
-
-    .step.reached {
-      color: var(--text-muted);
-    }
-
-    .step[aria-pressed='true'] {
-      color: var(--text-strong);
-    }
-
-    .node {
-      width: 12px;
-      height: 12px;
-      border: 1.5px solid rgba(236, 233, 226, 0.4);
-      border-radius: 50%;
-      transition:
-        background 0.2s,
-        border-color 0.2s,
-        box-shadow 0.2s;
-    }
-
-    .step:hover:enabled .node {
-      border-color: rgba(236, 233, 226, 0.6);
-    }
-
-    .step.reached .node {
-      border-color: var(--text);
-      background: var(--text);
-    }
-
-    .step[aria-pressed='true'] .node {
-      box-shadow: 0 0 0 4px rgba(255, 236, 210, 0.09);
-    }
-
-    .step.rejected[aria-pressed='true'] .node {
-      border-color: var(--red);
-      background: var(--red);
-    }
-
-    .connector {
-      flex: 1;
-      min-width: 16px;
-      height: 1px;
-      margin: 0 var(--space-2);
-      background: rgba(236, 233, 226, 0.22);
-    }
-
-    .connector.reached {
-      background: rgba(236, 233, 226, 0.55);
-    }
-
     .meta,
     .sources {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--space-1) var(--space-2);
+      gap: var(--space-1-2) var(--space-1-2);
       color: var(--text-muted);
       font-size: var(--text-base);
     }
@@ -396,8 +307,8 @@ const STEPS: readonly { status: JobStatus; label: string }[] = [
     }
 
     .sources {
-      padding-top: var(--space-1-5);
-      gap: var(--space-1) var(--space-3);
+      /* padding-top: var(--space-1-5);*/
+      gap: var(--space-1) var(--space-2);
       font-size: var(--text-sm);
     }
 
@@ -461,7 +372,7 @@ const STEPS: readonly { status: JobStatus; label: string }[] = [
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;
-      gap: var(--space-2) var(--space-4);
+      gap: var(--space-2) var(--space-2);
     }
 
     .description h3 {
@@ -521,12 +432,6 @@ export class JobDetails {
     return job && this.changes.apply(job);
   });
 
-  protected readonly steps = STEPS;
-  /** The index of the job's step, the steps up to it count as reached. */
-  protected readonly currentStep = computed(() =>
-    STEPS.findIndex((step) => step.status === this.shown()?.status),
-  );
-
   protected readonly hasNoJobs = computed(() => this.status.status()?.counts.ALL === 0);
 
   protected readonly mainPosting = computed(() =>
@@ -550,6 +455,6 @@ export class JobDetails {
 
   /** "nicht mehr online seit 3. Okt." for a gone posting, nothing for an online one. */
   protected goneLabel(posting: JobPosting): string | null {
-    return posting.goneAt ? `nicht mehr online seit ${formatGoneAt(posting.goneAt)}` : null;
+    return posting.goneAt ? `(nicht mehr Online seit ${formatGoneAt(posting.goneAt)})` : null;
   }
 }

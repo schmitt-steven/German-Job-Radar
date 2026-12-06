@@ -12,6 +12,7 @@ interface ViewLink {
   view: JobView;
   label: string;
   isDividedFromAbove?: boolean;
+  isNested?: boolean;
 }
 
 // "Von KI aussortiert" joins with triage in milestone 4.
@@ -19,8 +20,9 @@ const VIEW_LINKS: ViewLink[] = [
   { view: 'ALL', label: 'Alle' },
   { view: 'UNSEEN', label: 'Ungesehen' },
   { view: 'HEARTED', label: 'Gemerkt' },
-  { view: 'APPLIED', label: 'Beworben' },
-  { view: 'REJECTED', label: 'Abgelehnt' },
+  { view: 'APPLIED', label: 'Beworben'},
+  { view: 'OFFERED', label: 'Zusage', isNested: false},
+  { view: 'REJECTED', label: 'Absage', isNested: false},
   { view: 'EXCLUDED', label: 'Ausgeschlossen', isDividedFromAbove: true },
   { view: 'OFFLINE', label: 'Nicht mehr online' },
 ];
@@ -52,6 +54,7 @@ const VIEW_LINKS: ViewLink[] = [
           routerLink="/"
           [queryParams]="params(link.view)"
           [attr.aria-current]="currentView() === link.view ? 'page' : null"
+          [class.nested]="link.isNested"
         >
           <span class="label">{{ link.label }}</span>
           <span class="count">{{ counts()?.[link.view] }}</span>
@@ -165,6 +168,10 @@ const VIEW_LINKS: ViewLink[] = [
 
     .view-link[aria-current] .count {
       color: var(--text-secondary);
+    }
+
+    .view-link.nested {
+      padding-left: var(--space-8);
     }
 
     .divider {

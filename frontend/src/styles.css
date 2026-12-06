@@ -95,8 +95,9 @@ button {
   transform: scale(0.98);
 }
 
-.btn-primary:disabled,
-.btn-soft:disabled {
+/* A busy button is disabled only while it saves, so it keeps its look. */
+.btn-primary:disabled:not([aria-busy='true']),
+.btn-soft:disabled:not([aria-busy='true']) {
   cursor: not-allowed;
   opacity: 0.45;
   box-shadow: none;

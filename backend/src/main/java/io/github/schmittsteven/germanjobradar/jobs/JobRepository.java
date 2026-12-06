@@ -310,6 +310,7 @@ public class JobRepository {
             case UNSEEN -> "reaction <> 'EXCLUDED' AND is_online AND opened_at IS NULL";
             case HEARTED -> "reaction = 'HEARTED'";
             case APPLIED -> "reaction <> 'EXCLUDED' AND status = 'APPLIED'";
+            case OFFERED -> "reaction <> 'EXCLUDED' AND status = 'OFFERED'";
             case REJECTED -> "reaction <> 'EXCLUDED' AND status = 'REJECTED'";
             case EXCLUDED -> "reaction = 'EXCLUDED'";
             case OFFLINE -> "reaction <> 'EXCLUDED' AND NOT is_online";

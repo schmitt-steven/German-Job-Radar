@@ -301,6 +301,7 @@ class JobRepositoryTest extends RepositoryTest {
         insertJob("opened", old, NOW, Reaction.NONE, JobStatus.NOT_APPLIED, false);
         insertJob("hearted", recent, null, Reaction.HEARTED, JobStatus.NOT_APPLIED, false);
         insertJob("applied", old, NOW, Reaction.NONE, JobStatus.APPLIED, false);
+        insertJob("offered", old, NOW, Reaction.NONE, JobStatus.OFFERED, false);
         insertJob("rejected", old, NOW, Reaction.NONE, JobStatus.REJECTED, false);
         insertJob("excluded", recent, null, Reaction.EXCLUDED, JobStatus.APPLIED, false);
         insertJob("gone", old, null, Reaction.NONE, JobStatus.NOT_APPLIED, true);
@@ -309,11 +310,12 @@ class JobRepositoryTest extends RepositoryTest {
         Map<JobView, Long> counts = jobs.countByView();
 
         assertThat(counts).containsOnly(
-                entry(JobView.ALL, 6L),
+                entry(JobView.ALL, 7L),
                 entry(JobView.NEW, 2L),
                 entry(JobView.UNSEEN, 3L),
                 entry(JobView.HEARTED, 1L),
                 entry(JobView.APPLIED, 2L),
+                entry(JobView.OFFERED, 1L),
                 entry(JobView.REJECTED, 1L),
                 entry(JobView.EXCLUDED, 1L),
                 entry(JobView.OFFLINE, 2L));
@@ -348,6 +350,7 @@ class JobRepositoryTest extends RepositoryTest {
         insertJob("opened", old, NOW, Reaction.NONE, JobStatus.NOT_APPLIED, false);
         insertJob("hearted", recent, null, Reaction.HEARTED, JobStatus.NOT_APPLIED, false);
         insertJob("applied", old, NOW, Reaction.NONE, JobStatus.APPLIED, false);
+        insertJob("offered", old, NOW, Reaction.NONE, JobStatus.OFFERED, false);
         insertJob("excluded", recent, null, Reaction.EXCLUDED, JobStatus.APPLIED, false);
         insertJob("gone", old, null, Reaction.NONE, JobStatus.NOT_APPLIED, true);
 

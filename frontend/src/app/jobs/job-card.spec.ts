@@ -64,7 +64,7 @@ describe('JobCard', () => {
   it('shows the status only once applied or rejected', async () => {
     expect(text(await render(job()))).not.toContain('Beworben');
     expect(text(await render(job({ status: 'APPLIED' })))).toContain('· Beworben');
-    expect(text(await render(job({ status: 'REJECTED' })))).toContain('· Abgelehnt');
+    expect(text(await render(job({ status: 'REJECTED' })))).toContain('· Absage');
   });
 
   it('marks new jobs', async () => {

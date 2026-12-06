@@ -40,6 +40,7 @@ export type JobView =
   | 'NEW'
   | 'UNSEEN'
   | 'APPLIED'
+  | 'OFFERED'
   | 'REJECTED'
   | 'EXCLUDED'
   | 'HEARTED'

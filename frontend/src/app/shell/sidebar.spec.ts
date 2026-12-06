@@ -13,7 +13,7 @@ class EmptyPage {}
 const STATUS: Status = {
   search: { blockedReason: null, run: null },
   counts: {
-    ALL: 47, NEW: 6, UNSEEN: 30, HEARTED: 9, APPLIED: 6, REJECTED: 3,
+    ALL: 47, NEW: 6, UNSEEN: 30, HEARTED: 9, APPLIED: 6, OFFERED: 1, REJECTED: 3,
     EXCLUDED: 17, OFFLINE: 2, SORTED_OUT: 34,
   },
 };
@@ -60,7 +60,8 @@ describe('Sidebar', () => {
       'Ungesehen 30',
       'Gemerkt 9',
       'Beworben 6',
-      'Abgelehnt 3',
+      'Zusage 1',
+      'Absage 3',
       'Ausgeschlossen 17',
       'Nicht mehr online 2',
     ]);
@@ -96,7 +97,7 @@ describe('Sidebar', () => {
 
     expect(hrefs).toEqual([
       '/?view=NEW', '/', '/?view=UNSEEN', '/?view=HEARTED', '/?view=APPLIED',
-      '/?view=REJECTED', '/?view=EXCLUDED', '/?view=OFFLINE',
+      '/?view=OFFERED', '/?view=REJECTED', '/?view=EXCLUDED', '/?view=OFFLINE',
     ]);
   });
 

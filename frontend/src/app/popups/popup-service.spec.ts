@@ -11,7 +11,7 @@ function status(id: number, overallStatus: RunStatus, newJobCount = 0): Status {
       run: { id, overallStatus, newJobCount, isInitialSearch: false } as Run,
     },
     counts: {
-      ALL: 0, NEW: 0, UNSEEN: 0, APPLIED: 0, REJECTED: 0,
+      ALL: 0, NEW: 0, UNSEEN: 0, APPLIED: 0, OFFERED: 0, REJECTED: 0,
       EXCLUDED: 0, HEARTED: 0, OFFLINE: 0, SORTED_OUT: 0,
     },
   };

@@ -42,7 +42,7 @@ export interface JobUpdate {
   reaction?: Reaction;
 }
 
-export type JobStatus = 'NOT_APPLIED' | 'APPLIED' | 'REJECTED';
+export type JobStatus = 'NOT_APPLIED' | 'APPLIED' | 'OFFERED' | 'REJECTED';
 
 export type Reaction = 'NONE' | 'HEARTED' | 'EXCLUDED';
 

@@ -6,7 +6,8 @@ import { SOURCE_LABELS, formatPublishedAt } from './job-format';
 const STATUS_LABELS: Record<JobStatus, string | null> = {
   NOT_APPLIED: null,
   APPLIED: 'Beworben',
-  REJECTED: 'Abgelehnt',
+  OFFERED: 'Zusage',
+  REJECTED: 'Absage',
 };
 
 @Component({
