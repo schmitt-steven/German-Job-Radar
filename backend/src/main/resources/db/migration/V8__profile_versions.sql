@@ -1,0 +1,2 @@
+ALTER TABLE user_profile ADD COLUMN version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE user_profile ADD COLUMN search_terms_version INTEGER NOT NULL DEFAULT 0;

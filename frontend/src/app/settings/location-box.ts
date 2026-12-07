@@ -27,12 +27,29 @@ export const MIN_QUERY_LENGTH = 3;
 export const QUERY_DEBOUNCE_MS = 150;
 
 type QueryResult = PlaceSuggestion[] | 'FAILED' | null;
+/** The lookup of a typed PLZ + Ort after leaving the box. */
+type PairCheck = 'IDLE' | 'CHECKING' | 'NO_MATCH' | 'FAILED';
+type PairCheckResult = PlaceSuggestion | 'NO_MATCH' | 'FAILED' | null;
 /** The half of the box the user typed in last. */
 type Field = 'PLZ' | 'NAME';
 
 let nextId = 0;
 
 /** "50667 Köln", how a picked place shows in the box. */
+/** Compares place names like the backend: case, surrounding spaces and ä/ae etc. don't matter. */
+export function isSameName(a: string, b: string): boolean {
+  const normalize = (name: string) =>
+    name
+      .trim()
+      .toLocaleLowerCase('de')
+      .replace(/\s+/g, ' ')
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss');
+  return normalize(a) === normalize(b);
+}
+
 export function placeText(place: ProfilePlace): string {
   return `${place.plz} ${place.name}`;
 }
@@ -294,6 +311,10 @@ export class LocationBox implements ControlValueAccessor, Validator {
   /** The bare place behind the pick, for the line that names its PLZ. */
   private readonly pickedBarePlace = signal<PlaceSuggestion | null>(null);
   private readonly result = signal<QueryResult>(null);
+  /** The text `result` answers, so a stale list is never used for a pick. */
+  private readonly resultQuery = signal('');
+  private readonly pairCheck = signal<PairCheck>('IDLE');
+  private readonly pairChecks = new Subject<ProfilePlace | null>();
   readonly activeIndex = signal(-1);
   private readonly isListDismissed = signal(false);
   private readonly hasLeftField = signal(false);
@@ -315,7 +336,9 @@ export class LocationBox implements ControlValueAccessor, Validator {
     return this.isUnpicked() && Array.isArray(result) && result.length === 0;
   });
   readonly isMarkedInvalid = computed(
-    () => this.isNotFound() || (this.isUnpicked() && this.hasLeftField()),
+    () =>
+      this.isNotFound() ||
+      (this.isUnpicked() && this.hasLeftField() && this.pairCheck() !== 'CHECKING'),
   );
   readonly message = computed(() => {
     const bare = this.pickedBarePlace();
@@ -323,20 +346,32 @@ export class LocationBox implements ControlValueAccessor, Validator {
       return `PLZ ${bare.plz} für ${bare.name} gewählt. Für eine andere PLZ einfach eintippen.`;
     }
     const isPlz = this.activeField() === 'PLZ';
-    if (this.isNotFound()) {
+    if (this.isNotFound() && !this.hasLeftField()) {
       return isPlz ? 'PLZ nicht gefunden' : 'Ort nicht gefunden';
     }
-    if (this.result() === 'FAILED' && this.isUnpicked()) {
+    const isCheckFailed = this.pairCheck() === 'FAILED';
+    if ((this.result() === 'FAILED' || isCheckFailed) && this.isUnpicked()) {
       return 'Vorschläge konnten nicht geladen werden.';
     }
     if (this.isUnpicked() && this.hasLeftField()) {
+      if (this.pairCheck() === 'CHECKING') {
+        return '';
+      }
+      if (this.pairCheck() === 'NO_MATCH') {
+        return 'Nicht gespeichert, diesen Ort gibt es mit dieser PLZ nicht.';
+      }
       const typed = isPlz ? this.plzText() : this.nameText();
       if (typed.trim().length < MIN_QUERY_LENGTH) {
         return isPlz
-          ? `Mindestens ${MIN_QUERY_LENGTH} Ziffern eingeben und einen Vorschlag wählen.`
-          : `Mindestens ${MIN_QUERY_LENGTH} Zeichen eingeben und einen Vorschlag wählen.`;
+          ? `Nicht gespeichert, mindestens ${MIN_QUERY_LENGTH} Ziffern eingeben und einen Vorschlag wählen.`
+          : `Nicht gespeichert, mindestens ${MIN_QUERY_LENGTH} Zeichen eingeben und einen Vorschlag wählen.`;
       }
-      return 'Bitte einen Vorschlag aus der Liste wählen.';
+      if (this.isNotFound()) {
+        return isPlz
+          ? 'Nicht gespeichert, diese PLZ gibt es nicht.'
+          : 'Nicht gespeichert, diesen Ort gibt es nicht.';
+      }
+      return 'Nicht gespeichert, bitte einen Vorschlag aus der Liste wählen.';
     }
     return '';
   });
@@ -345,18 +380,35 @@ export class LocationBox implements ControlValueAccessor, Validator {
   private onTouched: () => void = () => {};
 
   constructor() {
+    const destroyRef = inject(DestroyRef);
+    this.pairChecks
+      .pipe(
+        switchMap((typed) => (typed === null ? of(null) : this.findPair(typed))),
+        takeUntilDestroyed(destroyRef),
+      )
+      .subscribe((found) => {
+        if (found === null) {
+          return;
+        }
+        if (found === 'NO_MATCH' || found === 'FAILED') {
+          this.pairCheck.set(found);
+          return;
+        }
+        this.pick(found);
+      });
     this.queries
       .pipe(
         debounceTime(QUERY_DEBOUNCE_MS),
         switchMap((query) => this.search(query)),
-        takeUntilDestroyed(inject(DestroyRef)),
+        takeUntilDestroyed(destroyRef),
       )
-      .subscribe((result) => {
+      .subscribe(({ query, result }) => {
         // A pick while the request was on its way wins.
         if (this.picked() !== null) {
           return;
         }
         this.result.set(result);
+        this.resultQuery.set(query);
         this.activeIndex.set(-1);
         this.isListDismissed.set(false);
       });
@@ -408,7 +460,9 @@ export class LocationBox implements ControlValueAccessor, Validator {
         if (this.isOpen() && active) {
           event.preventDefault();
           this.pick(active);
+          return;
         }
+        this.pickTypedPlace();
         return;
       }
       case 'Escape':
@@ -429,9 +483,11 @@ export class LocationBox implements ControlValueAccessor, Validator {
     this.isListDismissed.set(true);
     this.hasLeftField.set(true);
     this.onTouched();
+    this.pickTypedPlace();
   }
 
   pick(suggestion: PlaceSuggestion): void {
+    this.pairCheck.set('IDLE');
     const place = { plz: suggestion.plz, name: suggestion.name };
     this.picked.set(place);
     this.pickedBarePlace.set(suggestion.isPlaceOnly ? suggestion : null);
@@ -449,6 +505,7 @@ export class LocationBox implements ControlValueAccessor, Validator {
     this.nameText.set(place?.name ?? '');
     this.result.set(null);
     this.hasLeftField.set(false);
+    this.cancelPairCheck();
   }
 
   registerOnChange(onChange: (place: ProfilePlace | null) => void): void {
@@ -471,6 +528,7 @@ export class LocationBox implements ControlValueAccessor, Validator {
   private onTyped(field: Field, value: string): void {
     this.activeField.set(field);
     this.hasLeftField.set(false);
+    this.cancelPairCheck();
     if (this.picked() !== null) {
       this.picked.set(null);
       this.pickedBarePlace.set(null);
@@ -482,14 +540,74 @@ export class LocationBox implements ControlValueAccessor, Validator {
     this.queries.next(value);
   }
 
-  private search(query: string): Observable<QueryResult> {
+  private search(query: string): Observable<{ query: string; result: QueryResult }> {
     const trimmed = query.trim();
     if (trimmed.length < MIN_QUERY_LENGTH) {
-      return of(null);
+      return of({ query: trimmed, result: null });
     }
     return this.profileService.getPlaces(trimmed).pipe(
       map((places): QueryResult => places),
       catchError(() => of<QueryResult>('FAILED')),
+      map((result) => ({ query: trimmed, result })),
     );
+  }
+
+  /**
+   * Text typed in full counts like a pick: a PLZ + Ort pair, or the name of
+   * only one place, bare or, with a single PLZ, as its pair.
+   */
+  private pickTypedPlace(): void {
+    if (this.picked() !== null) {
+      return;
+    }
+    const plz = this.plzText();
+    const name = this.nameText().trim();
+    if (plz.length === 5 && name !== '') {
+      this.pairCheck.set('CHECKING');
+      this.pairChecks.next({ plz, name });
+      return;
+    }
+    if (plz === '' && name !== '') {
+      const matches = this.namesMatching(name);
+      // Repeated names have a Landkreis each, so one district means one place.
+      if (new Set(matches.map((place) => place.district)).size !== 1) {
+        return;
+      }
+      const choice =
+        matches.find((place) => place.isPlaceOnly) ?? (matches.length === 1 ? matches[0] : null);
+      if (choice) {
+        this.pick(choice);
+      }
+    }
+  }
+
+  /** A PLZ query lists every place of that PLZ, so one request settles the pair. */
+  private findPair(typed: ProfilePlace): Observable<PairCheckResult> {
+    return this.profileService.getPlaces(typed.plz).pipe(
+      map(
+        (places): PairCheckResult =>
+          places.find(
+            (place) =>
+              !place.isPlaceOnly && place.plz === typed.plz && isSameName(place.name, typed.name),
+          ) ?? 'NO_MATCH',
+      ),
+      catchError(() => of<PairCheckResult>('FAILED')),
+    );
+  }
+
+  /** The loaded suggestions with exactly this name, empty while they answer other text. */
+  private namesMatching(name: string): PlaceSuggestion[] {
+    const result = this.result();
+    if (!Array.isArray(result) || this.resultQuery() !== name.trim()) {
+      return [];
+    }
+    return result.filter((place) => isSameName(place.name, name));
+  }
+
+  private cancelPairCheck(): void {
+    if (this.pairCheck() !== 'IDLE') {
+      this.pairCheck.set('IDLE');
+      this.pairChecks.next(null);
+    }
   }
 }

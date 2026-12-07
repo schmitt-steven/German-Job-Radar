@@ -345,7 +345,7 @@ export class ProfilePanel {
     if (this.isPlaceUnpicked()) {
       return {
         state: 'OPEN',
-        reason: 'Der Wohnort wird gespeichert, sobald du einen Vorschlag aus der Liste wählst.',
+        reason: 'Der Wohnort wird erst gespeichert, wenn es den Ort gibt.',
       };
     }
     if (this.isSavePending() || this.isSaving()) {
@@ -364,6 +364,13 @@ export class ProfilePanel {
   /** Only the newest change waits behind the running save. */
   private queued: UserProfile | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Fields without a control here yet, so a save sends back what was loaded. */
+  private fieldsNotInForm: FieldsNotInForm = {
+    isTemporaryAgencyWorkExcluded: false,
+    level: null,
+    yearsExperience: null,
+    languages: [],
+  };
 
   constructor() {
     const { searchTerm, place, searchRadius } = this.form.controls;
@@ -391,6 +398,12 @@ export class ProfilePanel {
     this.profileService.getProfile().subscribe({
       next: (profile) => {
         this.form.setValue(toFormValue(profile));
+        this.fieldsNotInForm = {
+          isTemporaryAgencyWorkExcluded: profile.isTemporaryAgencyWorkExcluded,
+          level: profile.level,
+          yearsExperience: profile.yearsExperience,
+          languages: profile.languages,
+        };
         this.form.enable();
         this.lastSaved = this.toProfile();
         this.loadState.set('LOADED');
@@ -467,9 +480,15 @@ export class ProfilePanel {
       locationPlz: place?.plz ?? null,
       locationName: place?.name ?? null,
       searchRadius,
+      ...this.fieldsNotInForm,
     };
   }
 }
+
+type FieldsNotInForm = Pick<
+  UserProfile,
+  'isTemporaryAgencyWorkExcluded' | 'level' | 'yearsExperience' | 'languages'
+>;
 
 function toFormValue(profile: UserProfile) {
   const { locationPlz, locationName } = profile;

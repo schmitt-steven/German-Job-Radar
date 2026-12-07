@@ -79,7 +79,7 @@ class JobSearchServiceTest extends RepositoryTest {
     @BeforeEach
     void setUp() {
         arbeitsagentur = sourceConfigs.findAll().getFirst();
-        userProfileRepository.save(new UserProfile(List.of("Java"), "50667", "Köln", 50));
+        userProfileRepository.save(new UserProfile(List.of("Java"), "50667", "Köln", 50, false, null, null, List.of()));
         service = newService(Runnable::run);
     }
 
@@ -93,21 +93,21 @@ class JobSearchServiceTest extends RepositoryTest {
 
     @Test
     void startRejectsASearchWithoutSearchTerms() {
-        userProfileRepository.save(new UserProfile(List.of(), "50667", "Köln", 50));
+        userProfileRepository.save(new UserProfile(List.of(), "50667", "Köln", 50, false, null, null, List.of()));
 
         assertBlockedBy(SearchBlockedReason.NO_SEARCH_TERMS);
     }
 
     @Test
     void startRejectsASearchWithoutLocation() {
-        userProfileRepository.save(new UserProfile(List.of("Java"), null, null, 50));
+        userProfileRepository.save(new UserProfile(List.of("Java"), null, null, 50, false, null, null, List.of()));
 
         assertBlockedBy(SearchBlockedReason.NO_LOCATION);
     }
 
     @Test
     void startRejectsASearchWithoutRadius() {
-        userProfileRepository.save(new UserProfile(List.of("Java"), "50667", "Köln", null));
+        userProfileRepository.save(new UserProfile(List.of("Java"), "50667", "Köln", null, false, null, null, List.of()));
 
         assertBlockedBy(SearchBlockedReason.NO_RADIUS);
     }
@@ -133,6 +133,15 @@ class JobSearchServiceTest extends RepositoryTest {
         service.start();
 
         assertThat(source.criteria).isEqualTo(new SearchCriteria(List.of("Java"), "50667", 50, false));
+    }
+
+    @Test
+    void searchCriteriaExcludeZeitarbeitWhenTheProfileSaysSo() {
+        userProfileRepository.save(new UserProfile(List.of("Java"), "50667", "Köln", 50, true, null, null, List.of()));
+
+        service.start();
+
+        assertThat(source.criteria.isTemporaryAgencyWorkExcluded()).isTrue();
     }
 
     @Test

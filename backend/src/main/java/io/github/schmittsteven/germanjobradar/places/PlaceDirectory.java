@@ -36,6 +36,7 @@ public class PlaceDirectory {
             .thenComparing(indexed -> indexed.suggestion().district(), Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(indexed -> indexed.suggestion().plz());
 
+    // One entry per place: bare for places with several PLZs, else its only pair.
     private final List<Indexed> places;
     private final List<Indexed> pairs;
     private final Set<String> pairKeys;
@@ -66,7 +67,8 @@ public class PlaceDirectory {
             if (suggestions.size() == MAX_SUGGESTIONS) {
                 break;
             }
-            if (pair.foldedName().startsWith(folded) || pair.suggestion().plz().startsWith(folded)) {
+            boolean isMatch = pair.foldedName().startsWith(folded) || pair.suggestion().plz().startsWith(folded);
+            if (isMatch && !suggestions.contains(pair.suggestion())) {
                 suggestions.add(pair.suggestion());
             }
         }
@@ -133,7 +135,7 @@ public class PlaceDirectory {
                             representative.plz(),
                             representative.name(),
                             districtFor(representative, ambiguousNames),
-                            true));
+                            placeRows.size() > 1));
                 })
                 .sorted(BY_NAME)
                 .toList();

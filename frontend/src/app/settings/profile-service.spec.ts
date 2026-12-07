@@ -9,6 +9,10 @@ const PROFILE: UserProfile = {
   locationPlz: '50667',
   locationName: 'Köln',
   searchRadius: 30,
+  isTemporaryAgencyWorkExcluded: false,
+  level: null,
+  yearsExperience: null,
+  languages: [],
 };
 
 describe('ProfileService', () => {

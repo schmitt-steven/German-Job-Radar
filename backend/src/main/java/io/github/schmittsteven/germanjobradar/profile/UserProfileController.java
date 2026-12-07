@@ -13,11 +13,11 @@ import io.github.schmittsteven.germanjobradar.web.InvalidRequestException;
 @RestController
 public class UserProfileController {
 
-    private final UserProfileRepository repository;
+    private final UserProfileService service;
     private final PlaceDirectory placeDirectory;
 
-    public UserProfileController(UserProfileRepository repository, PlaceDirectory placeDirectory) {
-        this.repository = repository;
+    public UserProfileController(UserProfileService service, PlaceDirectory placeDirectory) {
+        this.service = service;
         this.placeDirectory = placeDirectory;
     }
 
@@ -28,15 +28,18 @@ public class UserProfileController {
             request.searchTerms(),
             request.locationPlz(),
             request.locationName(),
-            request.searchRadius()
+            request.searchRadius(),
+            request.isTemporaryAgencyWorkExcluded(),
+            request.level(),
+            request.yearsExperience(),
+            request.languages()
         );
-        repository.save(profile);
-        return profile;
+        return service.save(profile);
     }
 
     @GetMapping("/api/profile")
     public UserProfile get() {
-        return repository.get();
+        return service.get();
     }
 
     private void validatePlace(UserProfileRequest request) {

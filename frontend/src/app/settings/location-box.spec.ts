@@ -206,17 +206,108 @@ describe('LocationBox', () => {
     expect(box.control.invalid).toBe(true);
   });
 
-  it('asks for a pick after leaving the field with typed text', async () => {
+  it('asks for a pick after leaving the field with text that is not a whole name', async () => {
     const box = await render();
-    await box.type('Köln');
+    await box.type('Köl');
 
     expect(box.input.getAttribute('aria-invalid')).toBe('false');
 
     await box.blur();
 
-    expect(box.message()).toBe('Bitte einen Vorschlag aus der Liste wählen.');
+    expect(box.message()).toBe('Nicht gespeichert, bitte einen Vorschlag aus der Liste wählen.');
     expect(box.input.getAttribute('aria-invalid')).toBe('true');
     expect(box.control.touched).toBe(true);
+  });
+
+  it('saves a typed PLZ and Ort that form a pair, after leaving the box', async () => {
+    getPlaces.mockImplementation((query) => of(query === '50667' ? [KOELN_PAIR] : [KOELN_PLACE]));
+    const box = await render();
+    await box.typePlz('50667');
+    await box.type('koeln ');
+    await box.blur();
+
+    expect(getPlaces).toHaveBeenLastCalledWith('50667');
+    expect(box.control.value).toEqual({ plz: '50667', name: 'Köln' });
+    expect(box.input.value).toBe('Köln');
+    expect(box.control.valid).toBe(true);
+    expect(box.message()).toBe('');
+  });
+
+  it('saves a typed pair on Enter', async () => {
+    getPlaces.mockImplementation((query) => of(query === '50667' ? [KOELN_PAIR] : []));
+    const box = await render();
+    await box.typePlz('50667');
+    await box.type('Köln');
+    await box.key('Escape');
+    await box.key('Enter');
+    await box.fixture.whenStable();
+
+    expect(box.control.value).toEqual({ plz: '50667', name: 'Köln' });
+  });
+
+  it('says the place does not exist with that PLZ when the typed pair is unknown', async () => {
+    getPlaces.mockImplementation((query) => of(query === '50667' ? [KOELN_PAIR] : [AACH]));
+    const box = await render();
+    await box.typePlz('50667');
+    await box.type('Aach');
+    await box.blur();
+
+    expect(box.control.value).toBeNull();
+    expect(box.control.invalid).toBe(true);
+    expect(box.message()).toBe('Nicht gespeichert, diesen Ort gibt es mit dieser PLZ nicht.');
+  });
+
+  it('saves a typed name that only one bare place has', async () => {
+    const box = await render();
+    await box.type('Köln');
+    await box.blur();
+
+    expect(box.control.value).toEqual({ plz: '50667', name: 'Köln' });
+    expect(box.message()).toBe(
+      'PLZ 50667 für Köln gewählt. Für eine andere PLZ einfach eintippen.',
+    );
+  });
+
+  it('saves a typed name whose place has a single PLZ, through its pair', async () => {
+    const calberlah: PlaceSuggestion = {
+      plz: '38547',
+      name: 'Calberlah',
+      district: null,
+      isPlaceOnly: false,
+    };
+    getPlaces.mockReturnValue(of([calberlah]));
+    const box = await render();
+    await box.type('calberlah');
+    await box.blur();
+
+    expect(box.control.value).toEqual({ plz: '38547', name: 'Calberlah' });
+    expect(box.plz.value).toBe('38547');
+    expect(box.message()).toBe('');
+  });
+
+  it('asks for a pick when several places share the typed name', async () => {
+    getPlaces.mockReturnValue(
+      of([
+        { ...AACH, isPlaceOnly: false },
+        { plz: '54298', name: 'Aach', district: 'Landkreis Trier-Saarburg', isPlaceOnly: false },
+      ]),
+    );
+    const box = await render();
+    await box.type('Aach');
+    await box.blur();
+
+    expect(box.control.value).toBeNull();
+    expect(box.message()).toBe('Nicht gespeichert, bitte einen Vorschlag aus der Liste wählen.');
+  });
+
+  it('says the place does not exist after leaving with a name nothing matches', async () => {
+    getPlaces.mockReturnValue(of([]));
+    const box = await render();
+    await box.type('Zzqxkv');
+    await box.blur();
+
+    expect(box.message()).toBe('Nicht gespeichert, diesen Ort gibt es nicht.');
+    expect(box.control.invalid).toBe(true);
   });
 
   it('accepts an empty box as no place', async () => {

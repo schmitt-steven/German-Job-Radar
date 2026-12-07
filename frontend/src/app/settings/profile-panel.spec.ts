@@ -12,6 +12,10 @@ const PROFILE: UserProfile = {
   locationPlz: '50667',
   locationName: 'Köln',
   searchRadius: 30,
+  isTemporaryAgencyWorkExcluded: false,
+  level: null,
+  yearsExperience: null,
+  languages: [],
 };
 
 const EMPTY_PROFILE: UserProfile = {
@@ -19,6 +23,10 @@ const EMPTY_PROFILE: UserProfile = {
   locationPlz: null,
   locationName: null,
   searchRadius: null,
+  isTemporaryAgencyWorkExcluded: false,
+  level: null,
+  yearsExperience: null,
+  languages: [],
 };
 
 const KOELN: PlaceSuggestion = { plz: '50667', name: 'Köln', district: null, isPlaceOnly: true };
@@ -315,7 +323,7 @@ describe('ProfilePanel', () => {
     expect(saveProfile).not.toHaveBeenCalled();
     expect(bar(view)).toEqual({
       title: 'Änderung offen',
-      reason: 'Der Wohnort wird gespeichert, sobald du einen Vorschlag aus der Liste wählst.',
+      reason: 'Der Wohnort wird erst gespeichert, wenn es den Ort gibt.',
     });
   });
 
@@ -365,6 +373,22 @@ describe('ProfilePanel', () => {
     await settle(view);
 
     expect(saveProfile).toHaveBeenCalledWith({ ...PROFILE, searchRadius: saved });
+  });
+
+  it('keeps the loaded fields it has no controls for when it saves', async () => {
+    const loaded: UserProfile = {
+      ...PROFILE,
+      isTemporaryAgencyWorkExcluded: true,
+      level: 'SENIOR',
+      yearsExperience: 4,
+      languages: [{ name: 'ENGLISH', level: 'VERY_GOOD' }],
+    };
+    getProfile = () => of(loaded);
+    const view = await render();
+    await typeRadius(view, '40');
+    await settle(view);
+
+    expect(saveProfile).toHaveBeenCalledWith({ ...loaded, searchRadius: 40 });
   });
 
   it('runs one save at a time and sends only the newest change after it', async () => {

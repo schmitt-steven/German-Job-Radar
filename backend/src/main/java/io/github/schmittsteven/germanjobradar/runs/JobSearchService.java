@@ -112,7 +112,7 @@ public class JobSearchService {
                 profile.getSearchTerms(),
                 Objects.requireNonNull(profile.getLocationPlz()),
                 Objects.requireNonNull(profile.getSearchRadius()),
-                false);
+                profile.isTemporaryAgencyWorkExcluded());
 
         ActiveRun newActiveRun = new ActiveRun(run);
         this.activeRun = newActiveRun;

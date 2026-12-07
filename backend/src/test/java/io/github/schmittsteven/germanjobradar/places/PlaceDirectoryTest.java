@@ -21,13 +21,23 @@ class PlaceDirectoryTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"Köln,50667", "München,80331", "Berlin,10115", "Calberlah,38547"})
+    @CsvSource({"Köln,50667", "München,80331", "Berlin,10115"})
     void barePlaceGetsItsRepresentativePlz(String name, String plz) {
         PlaceSuggestion bare = directory.suggest(name).get(0);
 
         assertThat(bare.name()).isEqualTo(name);
         assertThat(bare.isPlaceOnly()).isTrue();
         assertThat(bare.plz()).isEqualTo(plz);
+    }
+
+    @Test
+    void aPlaceWithOnePlzIsOnlyItsPair() {
+        assertThat(directory.suggest("Calberlah")).containsExactly(new PlaceSuggestion("38547", "Calberlah", null, false));
+    }
+
+    @Test
+    void aPlzFindsThePairOfAPlaceWithOnePlz() {
+        assertThat(directory.suggest("38547")).containsExactly(new PlaceSuggestion("38547", "Calberlah", null, false));
     }
 
     @Test
@@ -58,21 +68,28 @@ class PlaceDirectoryTest {
 
     @Test
     void repeatedNamesShowTheirDistrict() {
-        List<PlaceSuggestion> bare = directory.suggest("Aach").stream().filter(PlaceSuggestion::isPlaceOnly).toList();
-
-        assertThat(bare).containsExactly(
-                new PlaceSuggestion("78267", "Aach", "Landkreis Konstanz", true),
-                new PlaceSuggestion("54298", "Aach", "Landkreis Trier-Saarburg", true),
+        assertThat(directory.suggest("Aach")).startsWith(
+                new PlaceSuggestion("78267", "Aach", "Landkreis Konstanz", false),
+                new PlaceSuggestion("54298", "Aach", "Landkreis Trier-Saarburg", false),
                 new PlaceSuggestion("52062", "Aachen", null, true));
     }
 
     @Test
-    void returnsAtMostTenAndKeepsBarePlacesFirst() {
+    void returnsAtMostTenWithEveryEntryOnce() {
         List<PlaceSuggestion> suggestions = directory.suggest("Ber");
 
-        assertThat(suggestions).hasSize(10);
-        List<Boolean> isPlaceOnly = suggestions.stream().map(PlaceSuggestion::isPlaceOnly).toList();
-        assertThat(isPlaceOnly).isSortedAccordingTo((a, b) -> Boolean.compare(b, a));
+        assertThat(suggestions).hasSize(10).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void listsEachPlaceOnceBeforeTheOtherPlzsOfACity() {
+        List<PlaceSuggestion> suggestions = directory.suggest("Köln");
+
+        assertThat(suggestions.get(0)).isEqualTo(new PlaceSuggestion("50667", "Köln", null, true));
+        assertThat(suggestions.subList(1, suggestions.size())).allSatisfy(suggestion -> {
+            assertThat(suggestion.name()).isEqualTo("Köln");
+            assertThat(suggestion.isPlaceOnly()).isFalse();
+        });
     }
 
     @Test
