@@ -14,6 +14,7 @@ export class JobService {
   getJobs(filter: JobFilter, page: number): Observable<Page<JobSummary>> {
     const params: Record<string, string | number> = {
       view: filter.view,
+      sort: filter.sort,
       page,
       size: PAGE_SIZE,
     };

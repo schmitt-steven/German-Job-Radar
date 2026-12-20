@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { JobService } from './job-service';
 import { injectJobView } from './job-view';
-import { JobFilter, JobSummary } from './job-types';
+import { JobFilter, JobSorting, JobSummary } from './job-types';
 import { Page } from '../page';
 import {
   rxResource,
@@ -61,6 +61,7 @@ const TITLES: Record<JobView, string> = {
       [(query)]="query"
       [(company)]="company"
       [(location)]="location"
+      [(sort)]="sort"
     />
 
     @if (jobs.error() && pageNumber() === 0) {
@@ -161,6 +162,7 @@ export class JobList {
   readonly query = signal<string | null>(null);
   readonly company = signal<string | null>(null);
   readonly location = signal<string | null>(null);
+  readonly sort = signal<JobSorting>('RELEVANCE');
 
   readonly isOfflineBadgeShown = computed(() =>
     ['HEARTED', 'APPLIED', 'OFFERED', 'REJECTED'].includes(this.currentView()),
@@ -180,7 +182,7 @@ export class JobList {
     company: this.company(),
     location: this.location(),
     source: [],
-    sort: 'DATE',
+    sort: this.sort(),
   }));
 
   /** Only without filters, otherwise the filters are why the list is empty. */

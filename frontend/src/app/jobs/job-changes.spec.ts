@@ -11,6 +11,7 @@ function job(overrides: Partial<JobSummary> = {}): JobSummary {
     title: 'Java-Entwickler',
     company: 'Acme GmbH',
     location: 'Köln',
+    distanceKm: null,
     sources: ['ARBEITSAGENTUR'],
     publishedAt: null,
     status: 'NOT_APPLIED',

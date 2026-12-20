@@ -8,6 +8,7 @@ function job(overrides: Partial<JobSummary> = {}): JobSummary {
     title: 'Java-Entwickler',
     company: 'Acme GmbH',
     location: 'Köln',
+    distanceKm: null,
     sources: ['ARBEITSAGENTUR'],
     publishedAt: null,
     status: 'NOT_APPLIED',
@@ -41,6 +42,10 @@ describe('JobCard', () => {
 
   it('shows title, company, location and source', async () => {
     expect(text(await render(job()))).toBe('Java-Entwickler Acme GmbH Köln Arbeitsagentur');
+  });
+
+  it('adds the distance to the location once it is known', async () => {
+    expect(text(await render(job({ distanceKm: 12 })))).toContain('Köln (12 km)');
   });
 
   it('counts further sources as "+n"', async () => {

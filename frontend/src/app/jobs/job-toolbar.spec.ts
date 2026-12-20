@@ -82,6 +82,25 @@ describe('JobToolbar', () => {
     expect(fixture.componentInstance.location()).toBeNull();
   });
 
+  it('switches the sort, with the picked one pressed', async () => {
+    const element = await render();
+    const buttons = [...element.querySelectorAll('[role="group"] button')] as HTMLButtonElement[];
+    const pressed = () => buttons.map((button) => button.getAttribute('aria-pressed'));
+
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      'Relevanz',
+      'Datum',
+      'Distanz',
+    ]);
+    expect(pressed()).toEqual(['true', 'false', 'false']);
+
+    buttons[2].click();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.sort()).toBe('DISTANCE');
+    expect(pressed()).toEqual(['false', 'false', 'true']);
+  });
+
   it('keeps a picked value the view has no job for, selected', async () => {
     fixture = TestBed.createComponent(JobToolbar);
     fixture.componentRef.setInput('view', 'HEARTED');

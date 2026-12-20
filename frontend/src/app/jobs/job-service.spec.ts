@@ -35,7 +35,8 @@ describe('JobService', () => {
 
     const request = http.expectOne((req) => req.url === '/api/jobs');
     expect(request.request.method).toBe('GET');
-    expect(request.request.params.keys().sort()).toEqual(['page', 'size', 'view']);
+    expect(request.request.params.keys().sort()).toEqual(['page', 'size', 'sort', 'view']);
+    expect(request.request.params.get('sort')).toBe('DATE');
     expect(request.request.params.get('view')).toBe('HEARTED');
     expect(request.request.params.get('page')).toBe('2');
   });

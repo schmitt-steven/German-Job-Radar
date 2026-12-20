@@ -12,6 +12,11 @@ const dateFormat = new Intl.DateTimeFormat('de-DE', {
 });
 const goneFormat = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' });
 
+/** "Köln (12 km)", only the place when the distance is unknown. */
+export function formatLocation(job: { location: string; distanceKm: number | null }): string {
+  return job.distanceKm === null ? job.location : `${job.location} (${job.distanceKm} km)`;
+}
+
 /** "01.11." this year, "01.11.2025" before. */
 export function formatPublishedAt(publishedAt: string, now: Date): string {
   // Without a time, "2026-11-01" would be read as UTC midnight instead of local midnight.

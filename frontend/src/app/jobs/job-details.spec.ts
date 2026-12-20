@@ -36,6 +36,7 @@ function detail(overrides: Partial<JobDetail> = {}): JobDetail {
     title: 'Java-Entwickler',
     company: 'Acme GmbH',
     location: 'Köln',
+    distanceKm: null,
     sources: ['ARBEITSAGENTUR'],
     publishedAt: null,
     status: 'NOT_APPLIED',
@@ -130,6 +131,12 @@ describe('JobDetails', () => {
     expect(element.textContent).toContain('Köln');
     expect(element.textContent).toContain('Text von Arbeitsagentur');
     expect(element.textContent).toContain('Du programmierst Java.');
+  });
+
+  it('adds the distance to the location once it is known', async () => {
+    await open(detail({ distanceKm: 12 }));
+
+    expect(element.textContent).toContain('Köln (12 km)');
   });
 
   it('links every posting under "Gefunden auf"', async () => {

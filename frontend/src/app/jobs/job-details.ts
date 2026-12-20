@@ -4,7 +4,7 @@ import { Icon } from '../icons/icon';
 import { DescriptionText } from './description-text';
 import { EmptyState } from './empty-state';
 import { StatusService } from '../status/status-service';
-import { SOURCE_LABELS, formatGoneAt, formatPublishedAt } from './job-format';
+import { SOURCE_LABELS, formatGoneAt, formatLocation, formatPublishedAt } from './job-format';
 import { JobChanges } from './job-changes';
 import { SourceType } from '../status/status-types';
 import { JobPosting, JobSummary } from './job-types';
@@ -56,7 +56,7 @@ import { StatusStepper } from './status-stepper';
             <span class="badge-neutral">Zeitarbeit</span>
           }
           <span class="item"
-            ><app-icon name="location" /><span>{{ shown.location }}</span></span
+            ><app-icon name="location" /><span>{{ locationLabel() }}</span></span
           >
           @if (publishedLabel(); as published) {
             <span class="item"
@@ -442,6 +442,11 @@ export class JobDetails {
   protected readonly mainSourceLabel = computed(() => {
     const main = this.mainPosting();
     return main ? SOURCE_LABELS[main.source] : '';
+  });
+
+  protected readonly locationLabel = computed(() => {
+    const shown = this.shown();
+    return shown ? formatLocation(shown) : null;
   });
 
   protected readonly publishedLabel = computed(() => {

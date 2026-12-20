@@ -19,6 +19,7 @@ function job(id: number, title: string): JobSummary {
     title,
     company: 'Acme GmbH',
     location: 'Köln',
+    distanceKm: null,
     sources: ['ARBEITSAGENTUR'],
     publishedAt: '2026-11-01',
     status: 'NOT_APPLIED',
@@ -109,6 +110,19 @@ describe('JobList', () => {
 
     expect(element.querySelector('h1')?.textContent).toBe('Gemerkt');
     expect(getJobs).toHaveBeenCalledWith(expect.objectContaining({ view: 'HEARTED' }), 0);
+  });
+
+  it('loads by relevance first, and by date once switched', async () => {
+    const element = await renderAt('/');
+    expect(getJobs).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'RELEVANCE' }), 0);
+
+    const dateButton = [...element.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Datum',
+    ) as HTMLButtonElement;
+    dateButton.click();
+    await fixture.whenStable();
+
+    expect(getJobs).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'DATE' }), 0);
   });
 
   it('loads again when the view changes', async () => {

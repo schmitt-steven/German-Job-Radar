@@ -3,6 +3,13 @@ import { rxResource } from '@angular/core/rxjs-interop';
 import { Icon } from '../icons/icon';
 import { JobService } from './job-service';
 import { JobView } from '../status/status-types';
+import { JobSorting } from './job-types';
+
+const SORT_OPTIONS: { value: JobSorting; label: string }[] = [
+  { value: 'RELEVANCE', label: 'Relevanz' },
+  { value: 'DATE', label: 'Datum' },
+  { value: 'DISTANCE', label: 'Distanz' },
+];
 
 /** The options, plus the picked value if the view has no job for it. */
 function withSelectedValue(options: string[], picked: string | null): string[] {
@@ -54,6 +61,24 @@ function withSelectedValue(options: string[], picked: string | null): string[] {
           <option [value]="option" [selected]="option === company()">{{ option }}</option>
         }
       </select>
+
+      <div
+        class="sort"
+        role="group"
+        aria-label="Sortierung"
+        [style.--sort-index]="sortIndex()"
+      >
+        <span class="thumb" aria-hidden="true"></span>
+        @for (option of sortOptions; track option.value) {
+          <button
+            type="button"
+            [attr.aria-pressed]="option.value === sort()"
+            (click)="sort.set(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        }
+      </div>
     </div>
   `,
   styles: `
@@ -156,6 +181,63 @@ function withSelectedValue(options: string[], picked: string | null): string[] {
       color: var(--text-secondary);
     }
 
+    /* One control, the highlight slides under the picked option. */
+    .sort {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      margin-left: auto;
+      padding: var(--space-0-5);
+      border-radius: var(--radius-button);
+      background-color: var(--bg-select);
+      box-shadow: inset 0 0 0 1px var(--line);
+      font-size: var(--text-sm);
+    }
+
+    .thumb {
+      position: absolute;
+      top: var(--space-0-5);
+      bottom: var(--space-0-5);
+      left: var(--space-0-5);
+      width: calc((100% - 2 * var(--space-0-5)) / 3);
+      border-radius: var(--radius-control);
+      background: rgba(255, 255, 255, 0.08);
+      transform: translateX(calc(var(--sort-index) * 100%));
+      transition: transform 0.2s ease;
+    }
+
+    .sort button {
+      position: relative;
+      height: 28px;
+      padding: 0 var(--space-3);
+      border: none;
+      border-radius: var(--radius-control);
+      background: transparent;
+      color: var(--text-dim);
+      font: inherit;
+      cursor: pointer;
+      transition: color 0.2s;
+    }
+
+    .sort button:hover {
+      color: var(--text-secondary);
+    }
+
+    .sort button[aria-pressed='true'] {
+      color: var(--text-strong);
+    }
+
+    .sort button:focus-visible {
+      outline: 2px solid rgba(255, 236, 210, 0.28);
+      outline-offset: 1px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .thumb {
+        transition: none;
+      }
+    }
+
     /* Same breakpoint as --top-bar-height in tokens.css. */
     @media (min-width: 1220px) {
       :host {
@@ -189,6 +271,13 @@ export class JobToolbar {
   readonly query = model<string | null>(null);
   readonly company = model<string | null>(null);
   readonly location = model<string | null>(null);
+  readonly sort = model<JobSorting>('RELEVANCE');
+
+  protected readonly sortOptions = SORT_OPTIONS;
+  // Where the highlight sits, one option width per step.
+  protected readonly sortIndex = computed(() =>
+    SORT_OPTIONS.findIndex((option) => option.value === this.sort()),
+  );
 
   /** Empty while loading or when loading failed, so the dropdowns still show "Alle …". */
   readonly options = computed(() => {

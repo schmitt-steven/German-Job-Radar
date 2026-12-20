@@ -5,6 +5,8 @@ export interface JobSummary {
   title: string;
   company: string;
   location: string;
+  /** Straight-line km from the profile's place, null until a search has found the place's coordinates. */
+  distanceKm: number | null;
   sources: SourceType[];
   publishedAt: string | null;
   status: JobStatus;
@@ -55,7 +57,7 @@ export interface JobFilter {
   sort: JobSorting;
 }
 
-export type JobSorting = 'DATE' | 'RELEVANCE';
+export type JobSorting = 'DATE' | 'RELEVANCE' | 'DISTANCE';
 
 export interface LocationAndCompanyValues {
   locations: string[];

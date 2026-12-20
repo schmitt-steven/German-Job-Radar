@@ -1,7 +1,7 @@
 import { Component, ChangeDetectionStrategy, input, computed, output } from '@angular/core';
 import { JobStatus, JobSummary } from './job-types';
 import { Icon } from '../icons/icon';
-import { SOURCE_LABELS, formatPublishedAt } from './job-format';
+import { SOURCE_LABELS, formatLocation, formatPublishedAt } from './job-format';
 
 interface StatusTag {
   label: string;
@@ -48,7 +48,7 @@ const STATUS_TAGS: Record<JobStatus, StatusTag | null> = {
     </span>
     <span class="meta">
       <span class="item"><app-icon name="building" [size]="16" /><span>{{ job().company }}</span></span>
-      <span class="item"><app-icon name="location" [size]="16" /><span>{{ job().location }}</span></span>
+      <span class="item"><app-icon name="location" [size]="16" /><span>{{ locationLabel() }}</span></span>
       <span class="item"><app-icon name="link" [size]="16" /><span>{{ sourceLabel() }}</span></span>
       @if (dateLabel(); as date) {
         <span class="item"><app-icon name="calendar" [size]="16" /><span>{{ date }}</span></span>
@@ -254,6 +254,7 @@ export class JobCard {
   readonly selected = output<void>();
 
   readonly statusTag = computed(() => STATUS_TAGS[this.job().status]);
+  readonly locationLabel = computed(() => formatLocation(this.job()));
   readonly sourceLabel = computed(() => {
     const sources = this.job().sources;
     return sources.length > 1
