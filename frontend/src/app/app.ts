@@ -18,7 +18,7 @@ import { TopBar } from './shell/top-bar';
     :host {
       display: flex;
       flex-direction: column;
-      min-height: 100vh;
+      min-height: calc(100vh / var(--zoom, 1));
     }
 
     .columns {
@@ -34,7 +34,7 @@ import { TopBar } from './shell/top-bar';
     /* Side by side the window doesn't scroll, every column scrolls on its own. */
     @media (min-width: 1220px) {
       :host {
-        height: 100vh;
+        height: calc(100vh / var(--zoom, 1));
       }
 
       .columns {
