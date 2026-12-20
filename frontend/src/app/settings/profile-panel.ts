@@ -1,8 +1,7 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
+  Signal,
   computed,
   inject,
   signal,
@@ -17,16 +16,35 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
-import { StatusService } from '../status/status-service';
+import { EducationList } from './education-list';
+import { LanguageList } from './language-list';
 import { LocationBox } from './location-box';
+import {
+  CAREER_LEVEL_OPTIONS,
+  ListProblem,
+  educationArray,
+  educationGroup,
+  fillArray,
+  firstProblem,
+  languageArray,
+  languageGroup,
+  skillArray,
+  skillGroup,
+  stationArray,
+  stationGroup,
+  toStation,
+} from './profile-form';
+import { ProfileSaver } from './profile-saver';
 import { ProfileService } from './profile-service';
-import { ProfilePlace, UserProfile } from './profile-types';
+import { CareerLevel, ProfilePlace, UserProfile } from './profile-types';
 import { SaveBar, SaveState } from './save-bar';
+import { SkillList } from './skill-list';
+import { StationList } from './station-list';
 
 export const MIN_RADIUS_KM = 1;
 export const MAX_RADIUS_KM = 100;
-/** Typed text waits this long, a picked place is saved at once. */
-export const TEXT_SAVE_DEBOUNCE_MS = 300;
+export const MAX_YEARS_EXPERIENCE = 50;
+export { TEXT_SAVE_DEBOUNCE_MS } from './profile-saver';
 
 type LoadState = 'LOADING' | 'LOADED' | 'FAILED';
 
@@ -35,17 +53,48 @@ function wholeNumber(control: AbstractControl<number | null>): ValidationErrors 
   return value === null || Number.isInteger(value) ? null : { wholeNumber: true };
 }
 
-/** The Profil section of the settings: search term, place and radius. */
+/** The error of a whole-number field, and text the field can't read, like "12,5", whose value is null. */
+class NumberField {
+  readonly isUnreadable = signal(false);
+  readonly isInvalid: Signal<boolean>;
+  /** Why the field is red, shown while typing. */
+  readonly error: Signal<string>;
+
+  constructor(control: FormControl<number | null>, rangeReason: string) {
+    const errors = toSignal(control.events.pipe(map(() => control.errors)), {
+      initialValue: null,
+    });
+    this.isInvalid = computed(() => this.isUnreadable() || errors() !== null);
+    this.error = computed(() => {
+      if (errors()?.['min'] || errors()?.['max']) {
+        return rangeReason;
+      }
+      return this.isInvalid() ? 'Bitte eine ganze Zahl eingeben, ohne Komma.' : '';
+    });
+  }
+}
+
+/** The Profil section of the settings. */
 @Component({
   selector: 'app-profile-panel',
-  imports: [ReactiveFormsModule, LocationBox, SaveBar],
+  providers: [ProfileSaver],
+  imports: [
+    ReactiveFormsModule,
+    LocationBox,
+    SaveBar,
+    LanguageList,
+    EducationList,
+    StationList,
+    SkillList,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="content">
       <header>
-        <h2 id="profile-panel-title">Profil</h2>
+        <h2 id="settings-panel-title">Profil</h2>
         <p class="intro">
-          Wonach und wo gesucht wird. Pflicht sind Suchbegriff, Wohnort und Umkreis.
+          Wonach und wo gesucht wird, und die Grundlage jeder Bewertung. Pflicht sind Suchbegriff,
+          Wohnort und Umkreis.
         </p>
       </header>
 
@@ -73,7 +122,7 @@ function wholeNumber(control: AbstractControl<number | null>): ValidationErrors 
         </section>
 
         <section class="group">
-          <h3>Standort</h3>
+          <h3>Standort und Erfahrung</h3>
           <div class="grid">
             <div class="field">
               <div class="title-row">
@@ -103,33 +152,90 @@ function wholeNumber(control: AbstractControl<number | null>): ValidationErrors 
                   placeholder="{{ minRadius }} bis {{ maxRadius }} km, ganze Zahl"
                   formControlName="searchRadius"
                   aria-required="true"
-                  [attr.aria-describedby]="radiusError() ? 'search-radius-error' : null"
-                  [attr.aria-invalid]="isRadiusInvalid()"
-                  (input)="isRadiusUnreadable.set($any($event.target).validity.badInput)"
+                  [attr.aria-describedby]="radius.error() ? 'search-radius-error' : null"
+                  [attr.aria-invalid]="radius.isInvalid()"
+                  (input)="radius.isUnreadable.set($any($event.target).validity.badInput)"
                 />
                 <span class="unit" aria-hidden="true">km</span>
               </div>
               <span id="search-radius-error" class="hint is-invalid" aria-live="polite">{{
-                radiusError()
+                radius.error()
+              }}</span>
+            </div>
+            <div class="field">
+              <label class="label" for="career-level">Level</label>
+              <select id="career-level" class="text-input" formControlName="level">
+                <option [ngValue]="null">Nicht angegeben</option>
+                @for (option of levelOptions; track option.value) {
+                  <option [ngValue]="option.value">{{ option.label }}</option>
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label class="label" for="years-experience">Berufserfahrung</label>
+              <div class="with-unit">
+                <input
+                  id="years-experience"
+                  class="text-input"
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  [max]="maxYears"
+                  step="1"
+                  placeholder="0 bis {{ maxYears }}, ganze Zahl"
+                  formControlName="yearsExperience"
+                  [attr.aria-describedby]="years.error() ? 'years-experience-error' : null"
+                  [attr.aria-invalid]="years.isInvalid()"
+                  (input)="years.isUnreadable.set($any($event.target).validity.badInput)"
+                />
+                <span class="unit" aria-hidden="true">Jahre</span>
+              </div>
+              <span id="years-experience-error" class="hint is-invalid" aria-live="polite">{{
+                years.error()
               }}</span>
             </div>
           </div>
         </section>
-      </form>
 
-      <p class="hint osm-notice">
-        Enthält Informationen von
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer"
-          >OpenStreetMap</a
-        >, die unter der
-        <a
-          href="https://opendatacommons.org/licenses/odbl/1-0/"
-          target="_blank"
-          rel="noopener noreferrer"
-          >Open Database License (ODbL)</a
-        >
-        verfügbar sind. © OpenStreetMap-Mitwirkende
-      </p>
+        <section class="group" aria-labelledby="languages-title">
+          <h3 id="languages-title">Sprachen</h3>
+          <app-language-list
+            [rows]="form.controls.languages"
+            [isDisabled]="!isLoaded()"
+            (changed)="saveNow()"
+          />
+        </section>
+
+        <section class="group" aria-labelledby="educations-title">
+          <h3 id="educations-title">Ausbildung</h3>
+          <app-education-list
+            [rows]="form.controls.educations"
+            [isDisabled]="!isLoaded()"
+            (changed)="saveNow()"
+          />
+        </section>
+
+        <section class="group" aria-labelledby="stations-title">
+          <div class="heading">
+            <h3 id="stations-title">Berufsstationen</h3>
+            <p class="hint">Ein leeres Ende heißt: aktuelle Stelle.</p>
+          </div>
+          <app-station-list
+            [rows]="form.controls.careerStations"
+            [isDisabled]="!isLoaded()"
+            (changed)="saveNow()"
+          />
+        </section>
+
+        <section class="group" aria-labelledby="skills-title">
+          <h3 id="skills-title">Skills</h3>
+          <app-skill-list
+            [rows]="form.controls.skills"
+            [isDisabled]="!isLoaded()"
+            (changed)="saveNow()"
+          />
+        </section>
+      </form>
     </div>
 
     @if (saveStatus(); as status) {
@@ -189,6 +295,12 @@ function wholeNumber(control: AbstractControl<number | null>): ValidationErrors 
       gap: var(--space-3);
     }
 
+    .heading {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+    }
+
     .title-row {
       display: flex;
       align-items: center;
@@ -197,7 +309,7 @@ function wholeNumber(control: AbstractControl<number | null>): ValidationErrors 
 
     .grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: var(--space-4);
     }
 
@@ -279,20 +391,18 @@ function wholeNumber(control: AbstractControl<number | null>): ValidationErrors 
       border-radius: var(--radius-button);
       font-weight: 500;
     }
-
-    .osm-notice {
-      padding-top: var(--space-5);
-      border-top: 1px solid var(--line-faint);
-    }
   `,
 })
 export class ProfilePanel {
   private readonly profileService = inject(ProfileService);
-  private readonly statusService = inject(StatusService);
+  private readonly saver = inject(ProfileSaver);
 
   readonly minRadius = MIN_RADIUS_KM;
   readonly maxRadius = MAX_RADIUS_KM;
+  readonly maxYears = MAX_YEARS_EXPERIENCE;
+  readonly levelOptions = CAREER_LEVEL_OPTIONS;
   readonly loadState = signal<LoadState>('LOADING');
+  readonly isLoaded = computed(() => this.loadState() === 'LOADED');
 
   readonly form = new FormGroup({
     searchTerm: new FormControl('', { nonNullable: true }),
@@ -302,25 +412,26 @@ export class ProfilePanel {
       Validators.max(MAX_RADIUS_KM),
       wholeNumber,
     ]),
+    level: new FormControl<CareerLevel | null>(null),
+    yearsExperience: new FormControl<number | null>(null, [
+      Validators.min(0),
+      Validators.max(MAX_YEARS_EXPERIENCE),
+      wholeNumber,
+    ]),
+    languages: languageArray(),
+    educations: educationArray(),
+    careerStations: stationArray(),
+    skills: skillArray(),
   });
 
-  private readonly radiusErrors = toSignal(
-    this.form.controls.searchRadius.events.pipe(map(() => this.form.controls.searchRadius.errors)),
-    { initialValue: null },
+  readonly radius = new NumberField(
+    this.form.controls.searchRadius,
+    `Der Umkreis muss zwischen ${MIN_RADIUS_KM} und ${MAX_RADIUS_KM} km liegen.`,
   );
-  /** Text the number field can't read, like "12,5": its value is null, which looks valid. */
-  readonly isRadiusUnreadable = signal(false);
-  readonly isRadiusInvalid = computed(
-    () => this.isRadiusUnreadable() || this.radiusErrors() !== null,
+  readonly years = new NumberField(
+    this.form.controls.yearsExperience,
+    `Die Berufserfahrung muss zwischen 0 und ${MAX_YEARS_EXPERIENCE} Jahren liegen.`,
   );
-  /** Why the radius is red, shown while typing. */
-  readonly radiusError = computed(() => {
-    const errors = this.radiusErrors();
-    if (errors?.['min'] || errors?.['max']) {
-      return `Der Umkreis muss zwischen ${MIN_RADIUS_KM} und ${MAX_RADIUS_KM} km liegen.`;
-    }
-    return this.isRadiusInvalid() ? 'Bitte eine ganze Zahl eingeben, ohne Komma.' : '';
-  });
 
   private readonly isPlaceUnpicked = toSignal(
     this.form.controls.place.events.pipe(
@@ -329,18 +440,26 @@ export class ProfilePanel {
     { initialValue: false },
   );
 
-  /** A debounced save is waiting. */
-  private readonly isSavePending = signal(false);
-  private readonly isSaving = signal(false);
-  private readonly saveFailure = signal<string | null>(null);
+  /** The first entry of a list that can't be saved yet, in the order of the panel. */
+  private readonly listProblem = toSignal(
+    this.form.events.pipe(map((): ListProblem | null => this.firstListProblem())),
+    { initialValue: null },
+  );
 
   /** What the save bar shows, null while the profile isn't loaded. */
   readonly saveStatus = computed((): { state: SaveState; reason: string | null } | null => {
     if (this.loadState() !== 'LOADED') {
       return null;
     }
-    if (this.isRadiusInvalid()) {
-      return { state: 'INVALID', reason: this.radiusError() };
+    if (this.radius.isInvalid()) {
+      return { state: 'INVALID', reason: this.radius.error() };
+    }
+    if (this.years.isInvalid()) {
+      return { state: 'INVALID', reason: this.years.error() };
+    }
+    const problem = this.listProblem();
+    if (problem !== null) {
+      return { state: problem.kind === 'invalid' ? 'INVALID' : 'OPEN', reason: problem.reason };
     }
     if (this.isPlaceUnpicked()) {
       return {
@@ -348,46 +467,41 @@ export class ProfilePanel {
         reason: 'Der Wohnort wird erst gespeichert, wenn es den Ort gibt.',
       };
     }
-    if (this.isSavePending() || this.isSaving()) {
+    if (this.saver.isBusy()) {
       return { state: 'SAVING', reason: null };
     }
-    const failure = this.saveFailure();
+    const failure = this.saver.failure();
     if (failure !== null) {
       return { state: 'FAILED', reason: failure };
     }
     return { state: 'ALL_SAVED', reason: null };
   });
 
-  /** The last profile the backend confirmed, so an unchanged form sends nothing. */
-  private lastSaved: UserProfile | null = null;
-  private inFlight: UserProfile | null = null;
-  /** Only the newest change waits behind the running save. */
-  private queued: UserProfile | null = null;
-  private debounceTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Fields without a control here yet, so a save sends back what was loaded. */
+  /** Fields of the Präferenzen panel, so a save sends back what was loaded. */
   private fieldsNotInForm: FieldsNotInForm = {
     isTemporaryAgencyWorkExcluded: false,
-    level: null,
-    yearsExperience: null,
-    languages: [],
+    preferences: [],
   };
 
   constructor() {
-    const { searchTerm, place, searchRadius } = this.form.controls;
+    const controls = this.form.controls;
     merge(
-      merge(searchTerm.valueChanges, searchRadius.valueChanges).pipe(map(() => true)),
+      merge(
+        controls.searchTerm.valueChanges,
+        controls.searchRadius.valueChanges,
+        controls.yearsExperience.valueChanges,
+        // Text in the lists; their picks, adds and removes also call saveNow().
+        controls.languages.valueChanges,
+        controls.educations.valueChanges,
+        controls.careerStations.valueChanges,
+        controls.skills.valueChanges,
+      ).pipe(map(() => true)),
       // A pick saves at once, typing in the box (null) waits like any text.
-      place.valueChanges.pipe(map((value) => value === null)),
+      controls.place.valueChanges.pipe(map((value) => value === null)),
+      controls.level.valueChanges.pipe(map(() => false)),
     )
       .pipe(takeUntilDestroyed())
       .subscribe((isTyped) => this.onChange(isTyped));
-
-    inject(DestroyRef).onDestroy(() => {
-      // Leaving the page sends what is still waiting.
-      if (this.debounceTimer !== undefined) {
-        this.flush();
-      }
-    });
 
     this.load();
   }
@@ -397,121 +511,88 @@ export class ProfilePanel {
     this.form.disable();
     this.profileService.getProfile().subscribe({
       next: (profile) => {
-        this.form.setValue(toFormValue(profile));
+        this.fill(profile);
         this.fieldsNotInForm = {
           isTemporaryAgencyWorkExcluded: profile.isTemporaryAgencyWorkExcluded,
-          level: profile.level,
-          yearsExperience: profile.yearsExperience,
-          languages: profile.languages,
+          preferences: profile.preferences,
         };
         this.form.enable();
-        this.lastSaved = this.toProfile();
+        this.saver.start(this.toProfile(), () => this.validProfile());
         this.loadState.set('LOADED');
       },
       error: () => this.loadState.set('FAILED'),
     });
   }
 
-  private onChange(isTyped: boolean): void {
-    if (this.loadState() !== 'LOADED') {
-      return;
-    }
-    clearTimeout(this.debounceTimer);
-    if (!isTyped) {
-      this.flush();
-      return;
-    }
-    this.isSavePending.set(true);
-    this.debounceTimer = setTimeout(() => this.flush(), TEXT_SAVE_DEBOUNCE_MS);
+  /** Saves at once, for a pick, an add or a remove in a list. */
+  saveNow(): void {
+    this.onChange(false);
   }
 
-  /** Saves the form now, unless a field is not valid yet. */
-  private flush(): void {
-    clearTimeout(this.debounceTimer);
-    this.debounceTimer = undefined;
-    this.isSavePending.set(false);
-    // The controls, not the group: a pick arrives before the group has updated its status.
-    const isAnyInvalid = Object.values(this.form.controls).some((control) => control.invalid);
-    if (isAnyInvalid || this.isRadiusUnreadable()) {
-      return;
-    }
-    this.send(this.toProfile());
-  }
-
-  private send(profile: UserProfile): void {
-    if (this.inFlight !== null) {
-      this.queued = isSameProfile(profile, this.inFlight) ? null : profile;
-      return;
-    }
-    if (isSameProfile(profile, this.lastSaved) && this.saveFailure() === null) {
-      return;
-    }
-    this.inFlight = profile;
-    this.isSaving.set(true);
-    this.saveFailure.set(null);
-    this.profileService.saveProfile(profile).subscribe({
-      next: () => {
-        this.lastSaved = profile;
-        this.statusService.refresh();
-        this.sendQueued();
-      },
-      error: (error: unknown) => {
-        this.saveFailure.set(failureReason(error));
-        this.sendQueued();
-      },
+  private fill(profile: UserProfile): void {
+    const { languages, educations, careerStations, skills } = this.form.controls;
+    fillArray(languages, profile.languages.map(languageGroup));
+    fillArray(educations, profile.educations.map(educationGroup));
+    fillArray(careerStations, profile.careerStations.map(stationGroup));
+    fillArray(skills, profile.skills.map(skillGroup));
+    const { locationPlz, locationName } = profile;
+    this.form.patchValue({
+      searchTerm: profile.searchTerms[0] ?? '',
+      place: locationPlz && locationName ? { plz: locationPlz, name: locationName } : null,
+      searchRadius: profile.searchRadius,
+      level: profile.level,
+      yearsExperience: profile.yearsExperience,
     });
   }
 
-  private sendQueued(): void {
-    this.inFlight = null;
-    this.isSaving.set(false);
-    const queued = this.queued;
-    this.queued = null;
-    if (queued !== null) {
-      this.send(queued);
+  private firstListProblem(): ListProblem | null {
+    const { languages, educations, careerStations, skills } = this.form.controls;
+    for (const list of [languages, educations, careerStations, skills]) {
+      const problem = firstProblem(list);
+      if (problem !== null) {
+        return problem;
+      }
+    }
+    return null;
+  }
+
+  private onChange(isTyped: boolean): void {
+    if (this.loadState() === 'LOADED') {
+      this.saver.change(isTyped);
     }
   }
 
+  /** The form as a profile, null while a field is not valid yet. */
+  private validProfile(): UserProfile | null {
+    // The controls, not the group: a pick arrives before the group has updated its status.
+    const isAnyInvalid = Object.values(this.form.controls).some((control) => control.invalid);
+    if (isAnyInvalid || this.radius.isUnreadable() || this.years.isUnreadable()) {
+      return null;
+    }
+    return this.toProfile();
+  }
+
   private toProfile(): UserProfile {
-    const { searchTerm, place, searchRadius } = this.form.getRawValue();
-    const term = searchTerm.trim();
+    const value = this.form.getRawValue();
+    const term = value.searchTerm.trim();
     return {
       searchTerms: term ? [term] : [],
-      locationPlz: place?.plz ?? null,
-      locationName: place?.name ?? null,
-      searchRadius,
+      locationPlz: value.place?.plz ?? null,
+      locationName: value.place?.name ?? null,
+      searchRadius: value.searchRadius,
+      level: value.level,
+      yearsExperience: value.yearsExperience,
+      languages: value.languages,
+      educations: value.educations.map((education) => ({
+        degreeType: education.degreeType,
+        fieldOfStudy: education.fieldOfStudy.trim(),
+      })),
+      careerStations: value.careerStations.map(toStation),
+      skills: value.skills.map((skill) => ({ name: skill.name.trim(), level: skill.level })),
       ...this.fieldsNotInForm,
     };
   }
 }
 
-type FieldsNotInForm = Pick<
-  UserProfile,
-  'isTemporaryAgencyWorkExcluded' | 'level' | 'yearsExperience' | 'languages'
->;
-
-function toFormValue(profile: UserProfile) {
-  const { locationPlz, locationName } = profile;
-  return {
-    searchTerm: profile.searchTerms[0] ?? '',
-    place: locationPlz && locationName ? { plz: locationPlz, name: locationName } : null,
-    searchRadius: profile.searchRadius,
-  };
-}
-
-function isSameProfile(a: UserProfile, b: UserProfile | null): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
-/** The backend's 400 detail is German, it names the field it rejected. */
-function failureReason(error: unknown): string {
-  if (error instanceof HttpErrorResponse) {
-    if (error.status === 400 && typeof error.error?.detail === 'string') {
-      return error.error.detail;
-    }
-    if (error.status === 0) {
-      return 'Der Server ist nicht erreichbar. Die nächste Änderung wird erneut gesendet.';
-    }
-  }
-  return 'Das Profil konnte nicht gespeichert werden. Die nächste Änderung wird erneut gesendet.';
-}
+/** Fields of the Präferenzen panel, sent back as loaded. */
+type FieldsNotInForm = Pick<UserProfile, 'isTemporaryAgencyWorkExcluded' | 'preferences'>;

@@ -1,24 +1,34 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { ProfilePanel } from './profile-panel';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 
-// The other sections and the status line per card join in milestone 2.
+const SECTIONS = [
+  { path: 'profil', title: 'Profil' },
+  { path: 'praeferenzen', title: 'Präferenzen' },
+  { path: 'sonstiges', title: 'Sonstiges' },
+];
+
+// The other sections join later, see docs/build_plan.md.
 @Component({
   selector: 'app-settings-page',
-  imports: [RouterLink, ProfilePanel],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="overview">
       <h1>Einstellungen</h1>
       <nav aria-label="Einstellungen">
-        <a class="card is-selected" routerLink="/settings" aria-current="page">Profil</a>
+        @for (section of sections; track section.path) {
+          <a
+            class="card"
+            [routerLink]="section.path"
+            routerLinkActive="is-selected"
+            ariaCurrentWhenActive="page"
+            >{{ section.title }}</a
+          >
+        }
       </nav>
     </main>
-    <section
-      class="panel pinned-column no-scrollbar"
-      aria-labelledby="profile-panel-title"
-    >
-      <app-profile-panel />
+    <section class="panel pinned-column no-scrollbar" aria-labelledby="settings-panel-title">
+      <router-outlet />
     </section>
   `,
   styles: `
@@ -139,4 +149,6 @@ import { ProfilePanel } from './profile-panel';
     }
   `,
 })
-export class SettingsPage {}
+export class SettingsPage {
+  readonly sections = SECTIONS;
+}

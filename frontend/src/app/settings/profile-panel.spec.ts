@@ -16,6 +16,10 @@ const PROFILE: UserProfile = {
   level: null,
   yearsExperience: null,
   languages: [],
+  educations: [],
+  careerStations: [],
+  skills: [],
+  preferences: [],
 };
 
 const EMPTY_PROFILE: UserProfile = {
@@ -27,6 +31,10 @@ const EMPTY_PROFILE: UserProfile = {
   level: null,
   yearsExperience: null,
   languages: [],
+  educations: [],
+  careerStations: [],
+  skills: [],
+  preferences: [],
 };
 
 const KOELN: PlaceSuggestion = { plz: '50667', name: 'Köln', district: null, isPlaceOnly: true };
@@ -237,21 +245,6 @@ describe('ProfilePanel', () => {
     expect(view.searchTerm.value).toBe('Software-Entwickler');
   });
 
-  it('shows the OpenStreetMap notice with both links', async () => {
-    const { element } = await render();
-    const links = [...element.querySelectorAll('.osm-notice a')].map((link) =>
-      link.getAttribute('href'),
-    );
-
-    expect(element.querySelector('.osm-notice')?.textContent).toContain(
-      '© OpenStreetMap-Mitwirkende',
-    );
-    expect(links).toEqual([
-      'https://www.openstreetmap.org/copyright',
-      'https://opendatacommons.org/licenses/odbl/1-0/',
-    ]);
-  });
-
   it('says "Alles gespeichert" once loaded and saves nothing on load', async () => {
     const view = await render();
 
@@ -382,6 +375,18 @@ describe('ProfilePanel', () => {
       level: 'SENIOR',
       yearsExperience: 4,
       languages: [{ name: 'ENGLISH', level: 'VERY_GOOD' }],
+      educations: [{ degreeType: 'BACHELOR', fieldOfStudy: 'Informatik' }],
+      careerStations: [
+        {
+          employer: 'Beispiel AG',
+          role: 'Backend-Entwickler',
+          startDate: '2022-03',
+          endDate: null,
+          description: null,
+        },
+      ],
+      skills: [{ name: 'Java', level: 'EXPERT' }],
+      preferences: [{ kind: 'NO_GO', text: 'Reine Remote-Stelle' }],
     };
     getProfile = () => of(loaded);
     const view = await render();

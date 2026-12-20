@@ -13,6 +13,10 @@ const PROFILE: UserProfile = {
   level: null,
   yearsExperience: null,
   languages: [],
+  educations: [],
+  careerStations: [],
+  skills: [],
+  preferences: [],
 };
 
 describe('ProfileService', () => {

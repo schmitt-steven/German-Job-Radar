@@ -160,6 +160,199 @@ button {
   margin: 0;
 }
 
+/* A dropdown that looks like .text-input, with a chevron as in the mock. */
+select.text-input {
+  appearance: none;
+  padding-right: 30px;
+  cursor: pointer;
+}
+
+select.text-input,
+.input-pair select {
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
+    linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
+  background-position:
+    calc(100% - 15px) 52%,
+    calc(100% - 11px) 52%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+
+select.text-input option,
+.input-pair select option {
+  background-color: var(--bg-dialog);
+  color: var(--text-secondary);
+}
+
+textarea.text-input {
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+textarea.text-input::placeholder {
+  color: var(--text-dimmer);
+}
+
+/* An input and a dropdown joined in one frame, as .combo in the mock. */
+.input-pair {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-button);
+  background-color: var(--bg-input);
+  overflow: hidden;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s,
+    box-shadow 0.2s;
+}
+
+.input-pair:hover {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.input-pair:focus-within {
+  border-color: rgba(255, 236, 210, 0.28);
+  background-color: var(--bg-dialog);
+  box-shadow:
+    0 0 0 3px rgba(255, 236, 210, 0.06),
+    0 8px 20px -10px rgba(10, 6, 2, 0.7);
+}
+
+.input-pair:has([aria-invalid='true']) {
+  border-color: rgba(229, 115, 111, 0.6);
+}
+
+.input-pair input,
+.input-pair select {
+  height: 100%;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+  outline: none;
+}
+
+.input-pair input {
+  flex: 1 1 90px;
+  min-width: 0;
+  width: auto;
+  padding: 0 var(--space-3);
+}
+
+.input-pair input::placeholder {
+  color: var(--text-dimmer);
+}
+
+.input-pair select {
+  flex: 0 0 auto;
+  width: 164px;
+  padding: 0 30px 0 var(--space-3);
+  appearance: none;
+  cursor: pointer;
+}
+
+.input-pair select.is-wide {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.input-pair select:hover:enabled {
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+/* The line between the halves, like the location box. Beats the border: none above. */
+.input-pair > :is(input, select) + :is(input, select) {
+  border-left: 1px solid var(--line);
+}
+
+.input-pair :disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Square button with only an icon, e.g. the trash can of a list row. */
+.icon-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-button);
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.icon-btn:hover:enabled {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+
+.icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* A line of help or an error below a settings field, gone while empty. */
+.field-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.field-hint.is-invalid {
+  color: var(--red-text);
+}
+
+.field-hint:empty {
+  display: none;
+}
+
+/* The rows of a profile list, each a field with its trash can, and the add row below. */
+.list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.btn-row {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 40px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-button);
+  font-weight: 500;
+}
+
 /* Small caps heading of a sidebar group, "JOBS", "SUCHLÄUFE". */
 .group-label {
   padding: 0 var(--space-3) var(--space-2) var(--space-6);
