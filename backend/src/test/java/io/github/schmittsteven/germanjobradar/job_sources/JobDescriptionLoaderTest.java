@@ -122,7 +122,7 @@ class JobDescriptionLoaderTest {
         }
 
         @Override
-        public List<JobPosting> search(SourceConfig config, SearchCriteria criteria) {
+        public SearchResult search(SourceConfig config, SearchCriteria criteria) {
             throw new UnsupportedOperationException();
         }
 

@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 public class UserProfile {
-    private final List<String> searchTerms;
+    private final List<String> searchTerms = new ArrayList<>();
 
     @Nullable
     private String locationPlz;
@@ -29,33 +29,19 @@ public class UserProfile {
     @Nullable
     private Integer yearsExperience;
 
-    private final List<Language> languages;
+    private final List<Language> languages = new ArrayList<>();
+
+    private final List<Education> educations = new ArrayList<>();
+
+    private final List<CareerStation> careerStations = new ArrayList<>();
+
+    private final List<Skill> skills = new ArrayList<>();
+
+    private final List<Preference> preferences = new ArrayList<>();
 
     private int version;
 
     private int searchTermsVersion;
-
-    public UserProfile() {
-        this(List.of(), null, null, null, false, null, null, List.of());
-    }
-
-    public UserProfile(
-            List<String> searchTerms,
-            @Nullable String locationPlz,
-            @Nullable String locationName,
-            @Nullable Integer searchRadius,
-            boolean isTemporaryAgencyWorkExcluded,
-            @Nullable CareerLevel level,
-            @Nullable Integer yearsExperience,
-            List<Language> languages) {
-        this.searchTerms = new ArrayList<>(searchTerms);
-        setLocation(locationPlz, locationName);
-        this.searchRadius = searchRadius;
-        this.isTemporaryAgencyWorkExcluded = isTemporaryAgencyWorkExcluded;
-        this.level = level;
-        this.yearsExperience = yearsExperience;
-        this.languages = new ArrayList<>(languages);
-    }
 
     public List<String> getSearchTerms() {
         return List.copyOf(searchTerms);
@@ -96,6 +82,22 @@ public class UserProfile {
         return List.copyOf(languages);
     }
 
+    public List<Education> getEducations() {
+        return List.copyOf(educations);
+    }
+
+    public List<CareerStation> getCareerStations() {
+        return List.copyOf(careerStations);
+    }
+
+    public List<Skill> getSkills() {
+        return List.copyOf(skills);
+    }
+
+    public List<Preference> getPreferences() {
+        return List.copyOf(preferences);
+    }
+
     public int getVersion() {
         return version;
     }
@@ -119,12 +121,36 @@ public class UserProfile {
     private boolean hasSameAssessmentFields(UserProfile other) {
         return level == other.level
                 && Objects.equals(yearsExperience, other.yearsExperience)
-                && Set.copyOf(languages).equals(Set.copyOf(other.languages));
+                && Set.copyOf(languages).equals(Set.copyOf(other.languages))
+                && Set.copyOf(educations).equals(Set.copyOf(other.educations))
+                && Set.copyOf(careerStations).equals(Set.copyOf(other.careerStations))
+                && Set.copyOf(skills).equals(Set.copyOf(other.skills))
+                && Set.copyOf(preferences).equals(Set.copyOf(other.preferences));
     }
 
     public void setLanguages(List<Language> languages) {
         this.languages.clear();
         this.languages.addAll(languages);
+    }
+
+    public void setEducations(List<Education> educations) {
+        this.educations.clear();
+        this.educations.addAll(educations);
+    }
+
+    public void setCareerStations(List<CareerStation> careerStations) {
+        this.careerStations.clear();
+        this.careerStations.addAll(careerStations);
+    }
+
+    public void setSkills(List<Skill> skills) {
+        this.skills.clear();
+        this.skills.addAll(skills);
+    }
+
+    public void setPreferences(List<Preference> preferences) {
+        this.preferences.clear();
+        this.preferences.addAll(preferences);
     }
 
     public void setSearchTerms(List<String> searchTerms) {

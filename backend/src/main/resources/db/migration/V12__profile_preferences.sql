@@ -1,0 +1,5 @@
+CREATE TABLE user_profile_preference (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('MUST_HAVE', 'NO_GO', 'NICE_TO_HAVE')),
+    text TEXT NOT NULL UNIQUE COLLATE NOCASE
+) STRICT;

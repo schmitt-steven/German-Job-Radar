@@ -24,17 +24,7 @@ public class UserProfileController {
     @PutMapping("/api/profile")
     public UserProfile save(@Valid @RequestBody UserProfileRequest request) {
         validatePlace(request);
-        UserProfile profile = new UserProfile(
-            request.searchTerms(),
-            request.locationPlz(),
-            request.locationName(),
-            request.searchRadius(),
-            request.isTemporaryAgencyWorkExcluded(),
-            request.level(),
-            request.yearsExperience(),
-            request.languages()
-        );
-        return service.save(profile);
+        return service.save(request.toProfile());
     }
 
     @GetMapping("/api/profile")

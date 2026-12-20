@@ -32,14 +32,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
 import io.github.schmittsteven.germanjobradar.job_sources.JobSource;
 import io.github.schmittsteven.germanjobradar.job_sources.SearchCriteria;
+import io.github.schmittsteven.germanjobradar.job_sources.SearchResult;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
 import io.github.schmittsteven.germanjobradar.jobs.Job;
 import io.github.schmittsteven.germanjobradar.jobs.JobPosting;
 import io.github.schmittsteven.germanjobradar.jobs.JobRepository;
+import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 import io.github.schmittsteven.germanjobradar.profile.UserProfile;
 import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
+import io.github.schmittsteven.germanjobradar.relevance.RelevanceUpdater;
 import jakarta.annotation.PreDestroy;
 
 /**
@@ -59,6 +62,7 @@ public class JobSearchService {
     private final RunRepository runs;
     private final UserProfileRepository userProfileRepository;
     private final JobDescriptionLoader descriptionLoader;
+    private final RelevanceUpdater relevanceUpdater;
     private final TransactionTemplate transactionTemplate;
     private final Executor executor;
 
@@ -68,8 +72,8 @@ public class JobSearchService {
     @Autowired
     public JobSearchService(List<JobSource> sources, SourceConfigRepository sourceConfigs, JobRepository jobs,
             RunRepository runs, UserProfileRepository userProfileRepository, JobDescriptionLoader descriptionLoader,
-            PlatformTransactionManager transactionManager) {
-        this(sources, sourceConfigs, jobs, runs, userProfileRepository, descriptionLoader, transactionManager,
+            RelevanceUpdater relevanceUpdater, PlatformTransactionManager transactionManager) {
+        this(sources, sourceConfigs, jobs, runs, userProfileRepository, descriptionLoader, relevanceUpdater, transactionManager,
                 Executors.newSingleThreadExecutor(task -> {
                     Thread thread = new Thread(task, "job-search");
                     thread.setDaemon(true);
@@ -80,7 +84,7 @@ public class JobSearchService {
     // Tests pass an executor they control.
     JobSearchService(List<JobSource> sources, SourceConfigRepository sourceConfigs, JobRepository jobs,
             RunRepository runs, UserProfileRepository userProfileRepository, JobDescriptionLoader descriptionLoader,
-            PlatformTransactionManager transactionManager, Executor executor) {
+            RelevanceUpdater relevanceUpdater, PlatformTransactionManager transactionManager, Executor executor) {
         for (JobSource source : sources) {
             sourcesByType.put(source.type(), source);
         }
@@ -89,6 +93,7 @@ public class JobSearchService {
         this.runs = runs;
         this.userProfileRepository = userProfileRepository;
         this.descriptionLoader = descriptionLoader;
+        this.relevanceUpdater = relevanceUpdater;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.executor = executor;
     }
@@ -207,7 +212,7 @@ public class JobSearchService {
             List<JobPosting> updatedPostings = matches.updatedPostings().stream()
                     .map(posting -> descriptions.reloadedByKey().getOrDefault(PostingKey.of(posting), posting))
                     .toList();
-            save(activeRun, fetches, updatedPostings, newJobs);
+            save(activeRun, criteria, fetches, updatedPostings, newJobs);
         } catch (RunCanceledException e) {
             // cancel() has already recorded the run as canceled
         } catch (RuntimeException e) {
@@ -240,11 +245,12 @@ public class JobSearchService {
             if (source == null) {
                 throw new IllegalStateException("No adapter for " + config.getType());
             }
-            List<JobPosting> found = source.search(config, criteria).stream()
+            SearchResult result = source.search(config, criteria);
+            List<JobPosting> found = result.postings().stream()
                     .map(posting -> posting.withSourceConfig(config))
                     .toList();
             List<JobPosting> lookedUp = source.isListComplete() ? List.of() : lookUpDuePostings(activeRun, source, config, found);
-            return new SourceFetch(config, found, lookedUp, null);
+            return new SourceFetch(config, found, lookedUp, result.center(), null);
         } catch (RunCanceledException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -252,7 +258,7 @@ public class JobSearchService {
             activeRun.throwIfCanceled();
             log.warn("Source {} failed", config.getType(), e);
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            return new SourceFetch(config, List.of(), List.of(), message);
+            return new SourceFetch(config, List.of(), List.of(), null, message);
         }
     }
 
@@ -346,7 +352,8 @@ public class JobSearchService {
     }
 
     // Writes everything in one transaction and finishes the run. A cancel that arrives after beginSaving is ignored.
-    private void save(ActiveRun activeRun, List<SourceFetch> fetches, List<JobPosting> updatedPostings, List<Job> newJobs) {
+    private void save(ActiveRun activeRun, SearchCriteria criteria, List<SourceFetch> fetches, List<JobPosting> updatedPostings,
+            List<Job> newJobs) {
         beginSaving(activeRun);
         List<RunSourceResult> results = fetches.stream()
                 .map(fetch -> new RunSourceResult(fetch.config(), fetch.rawCount(), fetch.error()))
@@ -359,9 +366,22 @@ public class JobSearchService {
             updatedPostings.forEach(jobs::updatePosting);
             fetches.forEach(fetch -> fetch.lookedUpPostings().forEach(jobs::updatePosting));
             newJobs.forEach(jobs::insert);
+            updateRelevance(updatedPostings, newJobs);
+            fetches.stream().map(SourceFetch::center).filter(Objects::nonNull).findFirst()
+                    .ifPresent(center -> userProfileRepository.saveLocationCoordinates(criteria.plz(), center));
             activeRun.run.finish(Instant.now(), status, newJobs.size(), results);
             runs.finish(activeRun.run);
         });
+    }
+
+    // New jobs and updated ones, since a refreshed posting can change the title or become the main one.
+    // Looked-up postings only change their seen and gone times, which the relevance doesn't read.
+    private void updateRelevance(List<JobPosting> updatedPostings, List<Job> newJobs) {
+        List<Long> postingIds = Stream.concat(
+                updatedPostings.stream().map(JobPosting::id),
+                newJobs.stream().flatMap(job -> job.getPostings().stream()).map(JobPosting::id))
+                .toList();
+        relevanceUpdater.updateJobsOfPostings(postingIds);
     }
 
     // Marks the run as failed after an unexpected error. Nothing was saved, unless a cancel came first.
@@ -414,7 +434,9 @@ public class JobSearchService {
         }
     }
 
-    private record SourceFetch(SourceConfig config, List<JobPosting> found, List<JobPosting> lookedUpPostings, @Nullable String error) {
+    // center is where the source searched around, the profile's place for the distance.
+    private record SourceFetch(SourceConfig config, List<JobPosting> found, List<JobPosting> lookedUpPostings,
+            @Nullable GeoPoint center, @Nullable String error) {
 
         boolean isFailed() {
             return error != null;

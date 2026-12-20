@@ -32,6 +32,7 @@ import org.springframework.test.web.client.ResponseCreator;
 import org.springframework.web.client.RestClient;
 
 import io.github.schmittsteven.germanjobradar.jobs.JobPosting;
+import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 
 class ArbeitsagenturSourceTest {
 
@@ -68,7 +69,7 @@ class ArbeitsagenturSourceTest {
     void searchMapsTheFieldsOfAResultRow() {
         expectSearch("search_full.json");
 
-        List<JobPosting> postings = source.search(CONFIG, KOELN);
+        List<JobPosting> postings = source.search(CONFIG, KOELN).postings();
 
         assertThat(postings).hasSize(243);
         JobPosting posting = findPosting(postings, PADDED_REFNR);
@@ -82,6 +83,17 @@ class ArbeitsagenturSourceTest {
         assertThat(posting.isTemporaryAgencyWork()).isFalse();
         assertThat(posting.lastSeenAt()).isNotNull();
         assertThat(posting.goneAt()).isNull();
+        assertThat(posting.coordinates()).isEqualTo(new GeoPoint(50.8130862, 7.159242));
+        server.verify();
+    }
+
+    @Test
+    void searchReturnsTheCenterItGeocodedForThePlz() {
+        expectSearch("search_full.json");
+
+        SearchResult result = source.search(CONFIG, KOELN);
+
+        assertThat(result.center()).isEqualTo(new GeoPoint(50.9514309, 6.969884));
         server.verify();
     }
 
@@ -89,7 +101,7 @@ class ArbeitsagenturSourceTest {
     void searchAsksOnlyOnceAndDoesNotTagTemporaryAgencyWork() {
         expectSearch("search_full.json");
 
-        List<JobPosting> postings = source.search(CONFIG, KOELN);
+        List<JobPosting> postings = source.search(CONFIG, KOELN).postings();
 
         assertThat(postings).noneMatch(JobPosting::isTemporaryAgencyWork);
         server.verify();
@@ -102,7 +114,7 @@ class ArbeitsagenturSourceTest {
                 .andExpect(queryParam("zeitarbeit", "false"))
                 .andRespond(withSuccess(fixture("search_zeitarbeit_false.json"), MediaType.APPLICATION_JSON));
 
-        List<JobPosting> postings = source.search(CONFIG, KOELN_WITHOUT_TEMPORARY);
+        List<JobPosting> postings = source.search(CONFIG, KOELN_WITHOUT_TEMPORARY).postings();
 
         assertThat(postings).hasSize(219);
         server.verify();

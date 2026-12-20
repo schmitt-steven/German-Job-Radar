@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +29,7 @@ import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
 import io.github.schmittsteven.germanjobradar.persistence.SqliteTimestamps;
+import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 
 @Repository
 public class JobRepository {
@@ -35,20 +37,26 @@ public class JobRepository {
     // Every job with its online and new state, the base of the job list and the counts.
     private static final String JOB_STATE = """
             job_state AS (
-                SELECT j.*,
-                       EXISTS (SELECT 1 FROM job_posting p WHERE p.job_id = j.id AND p.gone_at IS NULL) AS is_online,
-                       j.found_at >= (SELECT started_at FROM run
+                SELECT job.*,
+                       EXISTS (SELECT 1 FROM job_posting posting
+                               WHERE posting.job_id = job.id AND posting.gone_at IS NULL) AS is_online,
+                       job.found_at >= (SELECT started_at FROM run
                                       WHERE new_job_count > 0 AND is_initial_search = 0
                                       ORDER BY started_at DESC, id DESC LIMIT 1) AS is_new
-                FROM job j
+                FROM job
             )""";
 
-    // m is the main posting: the one with the longest description, the first saved on a tie.
-    private static final String FROM_JOBS_WITH_MAIN_POSTING = """
-            FROM job_state s
-            JOIN job_posting m ON m.id = (SELECT p.id FROM job_posting p WHERE p.job_id = s.id
-                                          ORDER BY COALESCE(LENGTH(p.description), 0) DESC, p.id LIMIT 1)
-            """;
+    // The posting with the longest description, the first saved on a tie.
+    private static final String MAIN_POSTING_ID = """
+            (SELECT posting.id FROM job_posting posting WHERE posting.job_id = job.id
+             ORDER BY COALESCE(LENGTH(posting.description), 0) DESC, posting.id LIMIT 1)""";
+
+    private static final String FROM_JOBS_WITH_MAIN_POSTING = "FROM job_state job JOIN job_posting main_posting ON main_posting.id = "
+            + MAIN_POSTING_ID + "\n";
+
+    private static final String MAIN_POSTING_TEXTS =
+            "SELECT job.id, job.relevance_points, main_posting.title, main_posting.description "
+            + "FROM job JOIN job_posting main_posting ON main_posting.id = " + MAIN_POSTING_ID;
 
     private static final Collator GERMAN_ORDER = Collator.getInstance(Locale.GERMAN);
 
@@ -108,8 +116,10 @@ public class JobRepository {
                 UPDATE job_posting
                 SET url = :url, title = :title, company = :company, location = :location, description = :description,
                     published_at = :publishedAt, is_temporary_agency_work = :isTemporaryAgencyWork,
-                    last_seen_at = :lastSeenAt, gone_at = :goneAt, changed_at = :changedAt
+                    last_seen_at = :lastSeenAt, gone_at = :goneAt, changed_at = :changedAt,
+                    latitude = :latitude, longitude = :longitude
                 WHERE id = :id""")
+                .params(coordinateParams(posting))
                 .param("url", posting.url())
                 .param("title", posting.title())
                 .param("company", posting.company())
@@ -178,8 +188,8 @@ public class JobRepository {
                 });
     }
 
-    /** One page of the job list, newest first. Nothing is sorted out before triage exists, so that view is empty. */
-    public Page<JobSummaryResponse> findSummaries(JobFilter filter, Pageable pageable) {
+    /** One page of the job list. Nothing is sorted out before triage exists, so that view is empty. */
+    public Page<JobSummaryResponse> findSummaries(JobFilter filter, JobSorting sort, Pageable pageable, @Nullable GeoPoint origin) {
         Map<String, Object> params = new HashMap<>();
         String from = FROM_JOBS_WITH_MAIN_POSTING + " WHERE " + viewCondition(filter.view())
                 + filterConditions(filter, params);
@@ -191,20 +201,49 @@ public class JobRepository {
         params.put("limit", pageable.getPageSize());
         params.put("offset", pageable.getOffset());
         List<JobSummaryResponse> summaries = jdbc.sql("WITH " + JOB_STATE + """
-                SELECT s.id, s.opened_at, s.reaction, s.status, s.is_online, s.is_new,
-                       m.title, m.company, m.location, m.published_at,
-                       EXISTS (SELECT 1 FROM job_posting p
-                               WHERE p.job_id = s.id AND p.is_temporary_agency_work = 1) AS is_temporary_agency_work,
-                       (SELECT group_concat(DISTINCT sc.type) FROM job_posting p
-                        JOIN source_config sc ON sc.id = p.source_config_id WHERE p.job_id = s.id) AS sources
+                SELECT job.id, job.opened_at, job.reaction, job.status, job.is_online, job.is_new,
+                       main_posting.title, main_posting.company, main_posting.location,
+                       main_posting.latitude, main_posting.longitude, main_posting.published_at,
+                       EXISTS (SELECT 1 FROM job_posting posting
+                               WHERE posting.job_id = job.id AND posting.is_temporary_agency_work = 1)
+                           AS is_temporary_agency_work,
+                       (SELECT group_concat(DISTINCT source_config.type) FROM job_posting posting
+                        JOIN source_config ON source_config.id = posting.source_config_id
+                        WHERE posting.job_id = job.id) AS sources
                 """ + from + """
 
-                ORDER BY COALESCE(m.published_at, SUBSTR(s.found_at, 1, 10)) DESC, s.found_at DESC, s.id DESC
+                ORDER BY\s""" + orderBy(sort, origin, params) + """
+
                 LIMIT :limit OFFSET :offset""")
                 .params(params)
-                .query((rs, rowNum) -> mapSummary(rs))
+                .query((rs, rowNum) -> mapSummary(rs, origin))
                 .list();
         return new PageImpl<>(summaries, pageable, total);
+    }
+
+    /** The title and description of every job's main posting, for the relevance. */
+    public List<MainPostingText> findMainPostingTexts() {
+        return jdbc.sql(MAIN_POSTING_TEXTS).query((rs, rowNum) -> mapMainPostingText(rs)).list();
+    }
+
+    /** As {@link #findMainPostingTexts()}, only for the jobs of the given postings. */
+    public List<MainPostingText> findMainPostingTextsOfPostings(Collection<Long> postingIds) {
+        if (postingIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql(MAIN_POSTING_TEXTS
+                + " WHERE job.id IN (SELECT job_id FROM job_posting WHERE id IN (:postingIds))")
+                .param("postingIds", postingIds)
+                .query((rs, rowNum) -> mapMainPostingText(rs))
+                .list();
+    }
+
+    @Transactional
+    public void updateRelevancePoints(Map<Long, Integer> pointsByJobId) {
+        pointsByJobId.forEach((jobId, points) -> jdbc.sql("UPDATE job SET relevance_points = :points WHERE id = :id")
+                .param("points", points)
+                .param("id", jobId)
+                .update());
     }
 
     /** The distinct locations and companies of the main postings of all jobs in this view, in German order. */
@@ -216,8 +255,8 @@ public class JobRepository {
     }
 
     private List<String> distinctMainPostingValues(String column, String where) {
-        return jdbc.sql("WITH " + JOB_STATE + " SELECT DISTINCT m." + column + " " + FROM_JOBS_WITH_MAIN_POSTING
-                + where + " AND TRIM(m." + column + ") <> ''")
+        return jdbc.sql("WITH " + JOB_STATE + " SELECT DISTINCT main_posting." + column + " "
+                + FROM_JOBS_WITH_MAIN_POSTING + where + " AND TRIM(main_posting." + column + ") <> ''")
                 .query(String.class)
                 .list().stream()
                 .sorted(GERMAN_ORDER)
@@ -248,8 +287,8 @@ public class JobRepository {
             return Set.of();
         }
         return Set.copyOf(jdbc.sql("""
-                SELECT p.id FROM job_posting p JOIN job j ON j.id = p.job_id
-                WHERE j.reaction = 'EXCLUDED' AND p.id IN (:postingIds)""")
+                SELECT posting.id FROM job_posting posting JOIN job ON job.id = posting.job_id
+                WHERE job.reaction = 'EXCLUDED' AND posting.id IN (:postingIds)""")
                 .param("postingIds", postingIds)
                 .query(Long.class)
                 .list());
@@ -262,10 +301,10 @@ public class JobRepository {
     public List<JobPosting> findDuePostings(SourceConfig sourceConfig, Instant lastSeenBefore) {
         Map<Long, SourceConfig> sources = sourceConfigs.findAllById();
         return jdbc.sql("""
-                SELECT p.* FROM job_posting p JOIN job j ON j.id = p.job_id
-                WHERE p.source_config_id = :sourceConfigId AND p.gone_at IS NULL AND p.last_seen_at < :lastSeenBefore
-                  AND j.reaction <> 'EXCLUDED'
-                ORDER BY p.id""")
+                SELECT posting.* FROM job_posting posting JOIN job ON job.id = posting.job_id
+                WHERE posting.source_config_id = :sourceConfigId AND posting.gone_at IS NULL
+                  AND posting.last_seen_at < :lastSeenBefore AND job.reaction <> 'EXCLUDED'
+                ORDER BY posting.id""")
                 .param("sourceConfigId", sourceConfig.getId())
                 .param("lastSeenBefore", SqliteTimestamps.format(lastSeenBefore))
                 .query((rs, rowNum) -> mapPosting(rs, sources))
@@ -280,10 +319,12 @@ public class JobRepository {
         long id = jdbc
                 .sql("""
                         INSERT INTO job_posting (job_id, source_config_id, external_id, url, title, company, location, description,
-                                                 published_at, is_temporary_agency_work, last_seen_at, gone_at, changed_at)
+                                                 published_at, is_temporary_agency_work, last_seen_at, gone_at, changed_at,
+                                                 latitude, longitude)
                         VALUES (:jobId, :sourceConfigId, :externalId, :url, :title, :company, :location, :description,
-                                :publishedAt, :isTemporaryAgencyWork, :lastSeenAt, :goneAt, :changedAt)
+                                :publishedAt, :isTemporaryAgencyWork, :lastSeenAt, :goneAt, :changedAt, :latitude, :longitude)
                         RETURNING id""")
+                .params(coordinateParams(posting))
                 .param("jobId", job.getId())
                 .param("sourceConfigId", sourceConfig.getId())
                 .param("externalId", posting.externalId())
@@ -318,29 +359,55 @@ public class JobRepository {
         };
     }
 
+    // Newest first by the main posting's date, falling back to the found date. RELEVANCE puts the points first.
+    // Puts the origin's parameters into params when the sort needs them.
+    private static String orderBy(JobSorting sort, @Nullable GeoPoint origin, Map<String, Object> params) {
+        String byDate = "COALESCE(main_posting.published_at, SUBSTR(job.found_at, 1, 10)) DESC, "
+                + "job.found_at DESC, job.id DESC";
+        return switch (sort) {
+            case DATE -> byDate;
+            case RELEVANCE -> "job.relevance_points DESC, " + byDate;
+            case DISTANCE -> origin == null ? byDate : byDistance(origin, params) + ", " + byDate;
+        };
+    }
+
+    // Nearest first, jobs without coordinates last. SQLite has no trigonometry, so this orders by the
+    // flat-map distance with the longitude scaled at the origin, which ranks like the real one at these distances.
+    private static String byDistance(GeoPoint origin, Map<String, Object> params) {
+        params.put("originLatitude", origin.latitude());
+        params.put("originLongitude", origin.longitude());
+        params.put("longitudeScale", Math.cos(Math.toRadians(origin.latitude())));
+        return """
+                main_posting.latitude IS NULL,
+                (main_posting.latitude - :originLatitude) * (main_posting.latitude - :originLatitude)
+                    + (main_posting.longitude - :originLongitude) * :longitudeScale
+                      * (main_posting.longitude - :originLongitude) * :longitudeScale""";
+    }
+
     // Adds the " AND ..." conditions of the filter and puts their parameters into params.
     private static String filterConditions(JobFilter filter, Map<String, Object> params) {
         StringBuilder conditions = new StringBuilder();
         if (filter.query() != null && !filter.query().isBlank()) {
             params.put("query", "%" + escapeLike(filter.query().strip()) + "%");
             conditions.append(" ").append("""
-                    AND EXISTS (SELECT 1 FROM job_posting p WHERE p.job_id = s.id
-                                AND (p.title LIKE :query ESCAPE '\\' OR p.company LIKE :query ESCAPE '\\'
-                                     OR p.description LIKE :query ESCAPE '\\'))""");
+                    AND EXISTS (SELECT 1 FROM job_posting posting WHERE posting.job_id = job.id
+                                AND (posting.title LIKE :query ESCAPE '\\' OR posting.company LIKE :query ESCAPE '\\'
+                                     OR posting.description LIKE :query ESCAPE '\\'))""");
         }
         if (filter.company() != null && !filter.company().isBlank()) {
             params.put("company", filter.company());
-            conditions.append(" AND m.company = :company");
+            conditions.append(" AND main_posting.company = :company");
         }
         if (filter.location() != null && !filter.location().isBlank()) {
             params.put("location", filter.location());
-            conditions.append(" AND m.location = :location");
+            conditions.append(" AND main_posting.location = :location");
         }
         if (!filter.sources().isEmpty()) {
             params.put("sources", filter.sources().stream().map(Enum::name).toList());
             conditions.append(" ").append("""
-                    AND EXISTS (SELECT 1 FROM job_posting p JOIN source_config sc ON sc.id = p.source_config_id
-                                WHERE p.job_id = s.id AND sc.type IN (:sources))""");
+                    AND EXISTS (SELECT 1 FROM job_posting posting
+                                JOIN source_config ON source_config.id = posting.source_config_id
+                                WHERE posting.job_id = job.id AND source_config.type IN (:sources))""");
         }
         return conditions.toString();
     }
@@ -349,7 +416,7 @@ public class JobRepository {
         return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
-    private static JobSummaryResponse mapSummary(ResultSet rs) throws SQLException {
+    private static JobSummaryResponse mapSummary(ResultSet rs, @Nullable GeoPoint origin) throws SQLException {
         String publishedAt = rs.getString("published_at");
         List<SourceType> sources = Arrays.stream(rs.getString("sources").split(",")).map(SourceType::valueOf).toList();
         return new JobSummaryResponse(
@@ -357,6 +424,7 @@ public class JobRepository {
                 rs.getString("title"),
                 rs.getString("company"),
                 rs.getString("location"),
+                JobSummaryResponse.distanceKm(origin, mapCoordinates(rs)),
                 sources,
                 publishedAt == null ? null : LocalDate.parse(publishedAt),
                 JobStatus.valueOf(rs.getString("status")),
@@ -365,6 +433,11 @@ public class JobRepository {
                 rs.getString("opened_at") != null,
                 rs.getBoolean("is_online"),
                 rs.getBoolean("is_temporary_agency_work"));
+    }
+
+    private static MainPostingText mapMainPostingText(ResultSet rs) throws SQLException {
+        return new MainPostingText(rs.getLong("id"), rs.getInt("relevance_points"), rs.getString("title"),
+                rs.getString("description"));
     }
 
     private static Job mapJob(ResultSet rs, List<JobPosting> postings) throws SQLException {
@@ -392,7 +465,24 @@ public class JobRepository {
                 rs.getBoolean("is_temporary_agency_work"),
                 SqliteTimestamps.parse(rs.getString("last_seen_at")),
                 SqliteTimestamps.parse(rs.getString("gone_at")),
-                SqliteTimestamps.parse(rs.getString("changed_at")));
+                SqliteTimestamps.parse(rs.getString("changed_at")),
+                mapCoordinates(rs));
+    }
+
+    // Both or neither, a posting without coordinates has no distance.
+    private static @Nullable GeoPoint mapCoordinates(ResultSet rs) throws SQLException {
+        double latitude = rs.getDouble("latitude");
+        boolean isLatitudeNull = rs.wasNull();
+        double longitude = rs.getDouble("longitude");
+        return isLatitudeNull || rs.wasNull() ? null : new GeoPoint(latitude, longitude);
+    }
+
+    private static Map<String, @Nullable Object> coordinateParams(JobPosting posting) {
+        GeoPoint coordinates = posting.coordinates();
+        Map<String, @Nullable Object> params = new HashMap<>();
+        params.put("latitude", coordinates == null ? null : coordinates.latitude());
+        params.put("longitude", coordinates == null ? null : coordinates.longitude());
+        return params;
     }
 
     private static String toText(LocalDate date) {

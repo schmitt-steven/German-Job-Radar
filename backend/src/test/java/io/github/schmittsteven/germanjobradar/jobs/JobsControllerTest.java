@@ -1,6 +1,7 @@
 package io.github.schmittsteven.germanjobradar.jobs;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -25,6 +26,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
+import io.github.schmittsteven.germanjobradar.places.GeoPoint;
+import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
 import io.github.schmittsteven.germanjobradar.web.ApiExceptionHandler;
 
 class JobsControllerTest {
@@ -35,8 +38,10 @@ class JobsControllerTest {
 
     private final JobOpener opener = mock(JobOpener.class);
 
+    private final UserProfileRepository profiles = mock(UserProfileRepository.class);
+
     private final MockMvc mvc = MockMvcBuilders
-            .standaloneSetup(new JobsController(repository, opener))
+            .standaloneSetup(new JobsController(repository, opener, profiles))
             .setControllerAdvice(new ApiExceptionHandler())
             .build();
 
@@ -74,6 +79,30 @@ class JobsControllerTest {
                 .andExpect(jsonPath("$.postings[1].isMain").value(true))
                 .andExpect(jsonPath("$.postings[1].source").value("ARBEITSAGENTUR"))
                 .andExpect(jsonPath("$.postings[1].lastSeenAt").value("2026-10-17T08:30:00Z"));
+    }
+
+    @Test
+    void getJobMeasuresTheDistanceFromTheProfilesPlaceToTheMainPosting() throws Exception {
+        Job job = job();
+        JobPosting main = job.getMainPosting();
+        job.replacePosting(main.withCoordinates(new GeoPoint(50.8130862, 7.159242)));
+        when(repository.findById(42)).thenReturn(Optional.of(job));
+        when(profiles.findLocationCoordinates()).thenReturn(Optional.of(new GeoPoint(50.9514309, 6.969884)));
+
+        mvc.perform(get("/api/jobs/42"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.distanceKm").value(20));
+    }
+
+    @Test
+    void getJobHasNoDistanceBeforeARunHasGeocodedTheProfilesPlace() throws Exception {
+        Job job = job();
+        job.replacePosting(job.getMainPosting().withCoordinates(new GeoPoint(50.8130862, 7.159242)));
+        when(repository.findById(42)).thenReturn(Optional.of(job));
+
+        mvc.perform(get("/api/jobs/42"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.distanceKm").value(nullValue()));
     }
 
     @Test

@@ -34,6 +34,7 @@ import org.springframework.web.client.RestClientException;
 import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
 import io.github.schmittsteven.germanjobradar.job_sources.JobSource;
 import io.github.schmittsteven.germanjobradar.job_sources.SearchCriteria;
+import io.github.schmittsteven.germanjobradar.job_sources.SearchResult;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
@@ -42,11 +43,14 @@ import io.github.schmittsteven.germanjobradar.jobs.JobPosting;
 import io.github.schmittsteven.germanjobradar.jobs.JobRepository;
 import io.github.schmittsteven.germanjobradar.jobs.Reaction;
 import io.github.schmittsteven.germanjobradar.persistence.RepositoryTest;
+import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 import io.github.schmittsteven.germanjobradar.profile.UserProfile;
 import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
+import io.github.schmittsteven.germanjobradar.relevance.RelevanceUpdater;
 
 // The run commits on its own, so the test can't run inside a rolled-back transaction.
-@Import({ JobRepository.class, RunRepository.class, SourceConfigRepository.class, UserProfileRepository.class })
+@Import({ JobRepository.class, RunRepository.class, SourceConfigRepository.class, UserProfileRepository.class,
+        RelevanceUpdater.class })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class JobSearchServiceTest extends RepositoryTest {
 
@@ -67,6 +71,9 @@ class JobSearchServiceTest extends RepositoryTest {
     private UserProfileRepository userProfileRepository;
 
     @Autowired
+    private RelevanceUpdater relevanceUpdater;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
 
     @Autowired
@@ -79,8 +86,16 @@ class JobSearchServiceTest extends RepositoryTest {
     @BeforeEach
     void setUp() {
         arbeitsagentur = sourceConfigs.findAll().getFirst();
-        userProfileRepository.save(new UserProfile(List.of("Java"), "50667", "Köln", 50, false, null, null, List.of()));
+        userProfileRepository.save(searchableProfile());
         service = newService(Runnable::run);
+    }
+
+    private static UserProfile searchableProfile() {
+        var profile = new UserProfile();
+        profile.setSearchTerms(List.of("Java"));
+        profile.setLocation("50667", "Köln");
+        profile.setSearchRadius(50);
+        return profile;
     }
 
     @AfterEach
@@ -93,21 +108,27 @@ class JobSearchServiceTest extends RepositoryTest {
 
     @Test
     void startRejectsASearchWithoutSearchTerms() {
-        userProfileRepository.save(new UserProfile(List.of(), "50667", "Köln", 50, false, null, null, List.of()));
+        var profile = searchableProfile();
+        profile.setSearchTerms(List.of());
+        userProfileRepository.save(profile);
 
         assertBlockedBy(SearchBlockedReason.NO_SEARCH_TERMS);
     }
 
     @Test
     void startRejectsASearchWithoutLocation() {
-        userProfileRepository.save(new UserProfile(List.of("Java"), null, null, 50, false, null, null, List.of()));
+        var profile = searchableProfile();
+        profile.setLocation(null, null);
+        userProfileRepository.save(profile);
 
         assertBlockedBy(SearchBlockedReason.NO_LOCATION);
     }
 
     @Test
     void startRejectsASearchWithoutRadius() {
-        userProfileRepository.save(new UserProfile(List.of("Java"), "50667", "Köln", null, false, null, null, List.of()));
+        var profile = searchableProfile();
+        profile.setSearchRadius(null);
+        userProfileRepository.save(profile);
 
         assertBlockedBy(SearchBlockedReason.NO_RADIUS);
     }
@@ -137,7 +158,9 @@ class JobSearchServiceTest extends RepositoryTest {
 
     @Test
     void searchCriteriaExcludeZeitarbeitWhenTheProfileSaysSo() {
-        userProfileRepository.save(new UserProfile(List.of("Java"), "50667", "Köln", 50, true, null, null, List.of()));
+        var profile = searchableProfile();
+        profile.setTemporaryAgencyWorkExcluded(true);
+        userProfileRepository.save(profile);
 
         service.start();
 
@@ -224,6 +247,57 @@ class JobSearchServiceTest extends RepositoryTest {
         assertThat(posting.description()).isEqualTo("Volltext");
         assertThat(posting.isTemporaryAgencyWork()).isTrue();
         assertThat(source.detailCalls).isEmpty();
+    }
+
+    @Test
+    void setsTheRelevanceOfNewJobsAndOfJobsWithAnUpdatedPosting() {
+        Job known = saveJob(savedPosting("a"));
+        source.found = List.of(
+                new JobPosting("a", "https://example.test/a", "Java Entwickler", "ACME", "Köln", null, null, false, NOW, null),
+                new JobPosting("b", "https://example.test/b", "Java Developer", "ACME", "Köln", null, null, false, NOW, null),
+                posting("c", null));
+
+        service.start();
+
+        assertThat(relevanceOf(known.getId())).isEqualTo(3);
+        assertThat(relevanceOf(jobs.findByPosting(arbeitsagentur, "b").orElseThrow().getId())).isEqualTo(3);
+        assertThat(relevanceOf(jobs.findByPosting(arbeitsagentur, "c").orElseThrow().getId())).isZero();
+    }
+
+    @Test
+    void savesTheSearchCenterAsTheProfilesPlaceAndThePostingsCoordinates() {
+        Job known = saveJob(savedPosting("a"));
+        GeoPoint troisdorf = new GeoPoint(50.8130862, 7.159242);
+        source.found = List.of(
+                posting("a", null).withCoordinates(troisdorf),
+                posting("b", null).withCoordinates(troisdorf));
+        source.center = new GeoPoint(50.9514309, 6.969884);
+
+        service.start();
+
+        assertThat(userProfileRepository.findLocationCoordinates()).contains(source.center);
+        assertThat(jobs.findById(known.getId()).orElseThrow().getMainPosting().coordinates()).isEqualTo(troisdorf);
+        assertThat(jobs.findByPosting(arbeitsagentur, "b").orElseThrow().getMainPosting().coordinates()).isEqualTo(troisdorf);
+    }
+
+    @Test
+    void doesNotSaveTheCenterOverAPlaceChangedDuringTheRun() throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        service = newService(executor);
+        source.center = new GeoPoint(50.9514309, 6.969884);
+        source.blockSearch = new CountDownLatch(1);
+        service.start();
+        assertThat(source.searchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        var moved = searchableProfile();
+        moved.setLocation("10115", "Berlin");
+        userProfileRepository.save(moved);
+
+        source.blockSearch.countDown();
+        executor.shutdown();
+        assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(runs.findLatest(1).getFirst().getOverallStatus()).isEqualTo(RunStatus.SUCCESS);
+        assertThat(userProfileRepository.findLocationCoordinates()).isEmpty();
     }
 
     @Test
@@ -492,13 +566,18 @@ class JobSearchServiceTest extends RepositoryTest {
 
     private JobSearchService newService(Executor executor) {
         JobDescriptionLoader loader = new JobDescriptionLoader(List.of(source), Duration.ZERO);
-        return new JobSearchService(List.of(source), sourceConfigs, jobs, runs, userProfileRepository, loader, transactionManager, executor);
+        return new JobSearchService(List.of(source), sourceConfigs, jobs, runs, userProfileRepository, loader, relevanceUpdater,
+                transactionManager, executor);
     }
 
     private void assertBlockedBy(SearchBlockedReason reason) {
         assertThat(service.findBlockedReason()).contains(reason);
         assertThatThrownBy(service::start)
                 .isInstanceOfSatisfying(SearchBlockedException.class, e -> assertThat(e.getReason()).isEqualTo(reason));
+    }
+
+    private int relevanceOf(long jobId) {
+        return jdbc.sql("SELECT relevance_points FROM job WHERE id = :id").param("id", jobId).query(Integer.class).single();
     }
 
     private String descriptionOf(String externalId) {
@@ -527,6 +606,7 @@ class JobSearchServiceTest extends RepositoryTest {
     private class FakeSource implements JobSource {
 
         List<JobPosting> found = List.of();
+        GeoPoint center;
         RuntimeException searchFailure;
         SearchCriteria criteria;
         final Map<String, Boolean> online = new HashMap<>();
@@ -556,14 +636,14 @@ class JobSearchServiceTest extends RepositoryTest {
         }
 
         @Override
-        public List<JobPosting> search(SourceConfig config, SearchCriteria criteria) {
+        public SearchResult search(SourceConfig config, SearchCriteria criteria) {
             this.criteria = criteria;
             searchStarted.countDown();
             await(blockSearch);
             if (searchFailure != null) {
                 throw searchFailure;
             }
-            return found;
+            return new SearchResult(found, center);
         }
 
         @Override

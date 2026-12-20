@@ -17,7 +17,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
-import io.github.schmittsteven.germanjobradar.web.InvalidRequestException;
+import io.github.schmittsteven.germanjobradar.places.GeoPoint;
+import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
 import io.github.schmittsteven.germanjobradar.web.NotFoundException;
 
 @RestController
@@ -25,10 +26,12 @@ public class JobsController {
 
     private final JobRepository jobRepository;
     private final JobOpener jobOpener;
+    private final UserProfileRepository userProfileRepository;
 
-    public JobsController(JobRepository jobRepository, JobOpener jobOpener) {
+    public JobsController(JobRepository jobRepository, JobOpener jobOpener, UserProfileRepository userProfileRepository) {
         this.jobRepository = jobRepository;
         this.jobOpener = jobOpener;
+        this.userProfileRepository = userProfileRepository;
     }
 
     // Page and size come from Pageable (defaults 0 and 50). No fitLevel until milestone 3.
@@ -39,13 +42,10 @@ public class JobsController {
         @RequestParam(required = false) @Nullable String company,
         @RequestParam(required = false) @Nullable String location,
         @RequestParam(defaultValue = "") List<SourceType> source,
-        @RequestParam(defaultValue = "DATE") JobSorting sort,
+        @RequestParam(defaultValue = "RELEVANCE") JobSorting sort,
         Pageable pageable
     ) {
-        if (sort != JobSorting.DATE) {
-            throw new InvalidRequestException("Sorting " + sort + " is not supported yet.");
-        }
-        return jobRepository.findSummaries(new JobFilter(view, query, company, location, source), pageable);
+        return jobRepository.findSummaries(new JobFilter(view, query, company, location, source), sort, pageable, origin());
     }
 
     @GetMapping("/api/jobs/location-and-company-values")
@@ -56,13 +56,13 @@ public class JobsController {
     @GetMapping("/api/jobs/{id}")
     public JobDetailResponse getJob(@PathVariable long id) {
         Job job = findJob(id);
-        return JobDetailResponse.from(job, jobRepository.isNew(id));
+        return JobDetailResponse.from(job, jobRepository.isNew(id), origin());
     }
 
     @PostMapping("/api/jobs/{id}/open")
     public JobDetailResponse openJob(@PathVariable long id) {
         OpenedJob opened = jobOpener.open(findJob(id));
-        return JobDetailResponse.from(opened.job(), jobRepository.isNew(id), opened.descriptionError());
+        return JobDetailResponse.from(opened.job(), jobRepository.isNew(id), origin(), opened.descriptionError());
     }
 
     @PatchMapping("/api/jobs/{id}")
@@ -75,13 +75,18 @@ public class JobsController {
             job.setReaction(request.reaction());
         }
         jobRepository.update(job);
-        return JobSummaryResponse.from(job, jobRepository.isNew(id));
+        return JobSummaryResponse.from(job, jobRepository.isNew(id), origin());
     }
 
     // Milestone 2.
     @DeleteMapping("/api/jobs")
     public void deleteAllJobs() {
         throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED);
+    }
+
+    // The profile's place, which the distances are measured from.
+    private @Nullable GeoPoint origin() {
+        return userProfileRepository.findLocationCoordinates().orElse(null);
     }
 
     private Job findJob(long id) {

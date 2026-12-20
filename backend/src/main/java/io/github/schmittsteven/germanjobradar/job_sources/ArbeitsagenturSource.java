@@ -21,6 +21,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import io.github.schmittsteven.germanjobradar.jobs.JobPosting;
+import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 import tools.jackson.databind.JsonNode;
 
 @Component
@@ -69,19 +70,30 @@ public class ArbeitsagenturSource implements JobSource {
     }
 
     @Override
-    public List<JobPosting> search(SourceConfig config, SearchCriteria criteria) {
+    public SearchResult search(SourceConfig config, SearchCriteria criteria) {
         Map<String, JobPosting> postingsByExternalId = new LinkedHashMap<>();
+        GeoPoint center = null;
         boolean isFirstTerm = true;
         for (String term : criteria.searchTerms()) {
             if (!isFirstTerm) {
                 pauseBetweenCalls();
             }
             isFirstTerm = false;
-            for (JobPosting posting : searchForTerm(term, criteria)) {
+            JsonNode result = fetchJobs(term, criteria);
+            JsonNode location = result.path("woOutput");
+            if (location.path("suchmodus").asString("").equals("UNGUELTIG")) {
+                throw new IllegalStateException("API der Arbeitsagentur kennt diesen Ort nicht: " + criteria.plz());
+            }
+            // Every term searches the same PLZ, so first center counts
+            if (center == null) {
+                JsonNode coordinates = location.path("koordinaten").path(0);
+                center = toPoint(coordinates.path("lat"), coordinates.path("lon"));
+            }
+            for (JobPosting posting : toPostings(result)) {
                 postingsByExternalId.putIfAbsent(posting.externalId(), posting);
             }
         }
-        return List.copyOf(postingsByExternalId.values());
+        return new SearchResult(List.copyOf(postingsByExternalId.values()), center);
     }
 
     @Override
@@ -121,12 +133,7 @@ public class ArbeitsagenturSource implements JobSource {
         }
     }
 
-    private List<JobPosting> searchForTerm(String term, SearchCriteria criteria) {
-        JsonNode result = fetchJobs(term, criteria);
-        if (result.path("woOutput").path("suchmodus").asString("").equals("UNGUELTIG")) {
-            throw new IllegalStateException("API der Arbeitsagentur kennt diesen Ort nicht: " + criteria.plz());
-        }
-
+    private List<JobPosting> toPostings(JsonNode result) {
         Map<String, JobPosting> postingsByRefnr = new LinkedHashMap<>();
         Instant now = Instant.now();
         for (JsonNode row : result.path("ergebnisliste")) {
@@ -138,17 +145,24 @@ public class ArbeitsagenturSource implements JobSource {
 
     private JobPosting toPosting(String refnr, JsonNode row, Instant now) {
         String publishedAt = row.path("datumErsteVeroeffentlichung").asString(null);
+        JsonNode firstLocation = row.path("stellenlokationen").path(0);
         return new JobPosting(
                 refnr,
                 BASE_URL + "/jobsuche/jobdetail/" + refnr,
                 row.path("stellenangebotsTitel").asString(null),
                 row.path("firma").asString(null),
-                row.path("stellenlokationen").path(0).path("adresse").path("ort").asString(null),
+                firstLocation.path("adresse").path("ort").asString(null),
                 null,
                 publishedAt == null ? null : LocalDate.parse(publishedAt),
                 false,
                 now,
-                null).withChangedAt(toChangedAt(row));
+                null)
+                .withChangedAt(toChangedAt(row))
+                .withCoordinates(toPoint(firstLocation.path("breite"), firstLocation.path("laenge")));
+    }
+
+    private static GeoPoint toPoint(JsonNode latitude, JsonNode longitude) {
+        return latitude.isNumber() && longitude.isNumber() ? new GeoPoint(latitude.asDouble(), longitude.asDouble()) : null;
     }
 
     // Local time without a zone, only ever compared with the same posting's earlier value.
