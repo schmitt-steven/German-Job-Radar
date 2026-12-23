@@ -41,6 +41,7 @@ const STEPS: readonly Step[] = [
         class="step"
         type="button"
         [class.reached]="isReached(step.status)"
+        [class.offered]="step.status === 'OFFERED'"
         [class.rejected]="step.status === 'REJECTED'"
         [attr.aria-pressed]="step.status === status()"
         [disabled]="isDisabled()"
@@ -175,6 +176,19 @@ const STEPS: readonly Step[] = [
 
     .step[aria-pressed='true'] .node {
       box-shadow: 0 0 0 4px rgba(255, 236, 210, 0.09);
+    }
+
+    .step.offered[aria-pressed='true'] {
+      color: var(--fit-high);
+    }
+
+    .step.offered[aria-pressed='true'] .node {
+      border-color: var(--fit-high);
+      background: var(--fit-high);
+    }
+
+    .step.rejected[aria-pressed='true'] {
+      color: var(--red-text);
     }
 
     .step.rejected[aria-pressed='true'] .node {

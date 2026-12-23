@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Job Radar",
+  "productName": "German Job Radar",
   "version": "0.1.0",
   "identifier": "io.github.schmittsteven.jobradar",
   "build": {
@@ -11,12 +11,13 @@
       {
         "label": "main",
         "create": false,
-        "title": "Job Radar",
+        "title": "German Job Radar",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
         "minHeight": 600,
-        "center": true
+        "center": true,
+        "backgroundColor": "#12110f"
       }
     ],
     "security": {

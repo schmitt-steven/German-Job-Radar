@@ -33,7 +33,7 @@ describe('App', () => {
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
 
-    expect(element.querySelector('header')?.textContent).toContain('Job Radar');
+    expect(element.querySelector('header')?.textContent).toContain('German Job Radar');
     expect(element.querySelector('aside')).not.toBeNull();
     expect(element.querySelector('main')).not.toBeNull();
     expect(element.querySelector('section[aria-label="Details"]')).not.toBeNull();

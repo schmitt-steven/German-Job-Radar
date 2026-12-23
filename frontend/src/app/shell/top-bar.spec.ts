@@ -82,14 +82,14 @@ describe('TopBar', () => {
     return element.querySelector('button.search-button') as HTMLButtonElement;
   }
 
-  it('disables "Suchen" until the first status arrives', async () => {
+  it('disables "Jobs suchen" until the first status arrives', async () => {
     const element = await render(null);
 
-    expect(searchButton(element).textContent).toContain('Suchen');
+    expect(searchButton(element).textContent).toContain('Jobs suchen');
     expect(searchButton(element).disabled).toBe(true);
   });
 
-  it('disables "Suchen" with a hint while the profile is incomplete', async () => {
+  it('disables "Jobs suchen" with a hint while the profile is incomplete', async () => {
     const element = await render(status(null, 'NO_LOCATION'));
 
     expect(searchButton(element).disabled).toBe(true);
@@ -127,7 +127,7 @@ describe('TopBar', () => {
     expect(searchButton(element).disabled).toBe(false);
   });
 
-  it('enables "Suchen" again when starting fails', async () => {
+  it('enables "Jobs suchen" again when starting fails', async () => {
     const element = await render(status(run()));
 
     searchButton(element).click();
@@ -152,15 +152,29 @@ describe('TopBar', () => {
     expect(refresh).toHaveBeenCalled();
 
     await render(status(run({ overallStatus: 'CANCELED' })));
-    expect(searchButton(element).textContent).toContain('Suchen');
+    expect(searchButton(element).textContent).toContain('Jobs suchen');
     expect(searchButton(element).disabled).toBe(false);
   });
 
-  it('shows the scan bar only while a run is running', async () => {
+  it('shows only the hint, not the last search, while blocked', async () => {
+    const element = await render(status(run(), 'NO_SOURCES'));
+
+    expect(element.querySelector('#search-blocked-hint')).not.toBeNull();
+    expect(element.querySelector('app-status-line')).toBeNull();
+  });
+
+  it('shows the status line while running even if blocked', async () => {
+    const element = await render(status(run({ overallStatus: 'RUNNING', phase: 'FETCHING' }), 'NO_SOURCES'));
+
+    expect(element.querySelector('#search-blocked-hint')).toBeNull();
+    expect(element.querySelector('app-status-line')).not.toBeNull();
+  });
+
+  it('sweeps the radar only while a run is running', async () => {
     let element = await render(status(run()));
-    expect(element.querySelector('.scan')).toBeNull();
+    expect(element.querySelector('.radar')).toBeNull();
 
     element = await render(status(run({ overallStatus: 'RUNNING', phase: 'FETCHING' })));
-    expect(element.querySelector('.scan')).not.toBeNull();
+    expect(element.querySelector('.radar')).not.toBeNull();
   });
 });

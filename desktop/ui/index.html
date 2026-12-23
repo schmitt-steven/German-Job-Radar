@@ -2,62 +2,200 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <title>Job Radar</title>
+  <title>German Job Radar</title>
   <style>
-    :root {
-      color-scheme: light dark;
-      --bg: #ffffff;
-      --text: #2b3334;
-      --muted: #6b7280;
-      --accent: #25ebeb;
+    @font-face {
+      font-family: 'Asul';
+      src: url('fonts/asul-latin-400-normal.woff2') format('woff2');
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #1e1e1e;
-        --text: #f3f4f6;
-        --muted: #af9c9c;
-      }
+    @font-face {
+      font-family: 'Instrument Sans';
+      src: url('fonts/instrument-sans-latin-400-normal.woff2') format('woff2');
+    }
+    /* Values from frontend/src/styles/tokens.css, dark only like the app */
+    :root {
+      color-scheme: dark;
+      --bg: #12110f;
+      --text-strong: #f8f6f1;
+      --text-muted: #bfb8ac;
+      --green: #a3d9b8;
+      --sweep-time: 3s;
     }
     body {
       margin: 0;
       height: 100vh;
-      display: grid;
-      place-items: center;
+      overflow: hidden;
       background: var(--bg);
-      color: var(--text);
-      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
       cursor: default;
       user-select: none;
+      -webkit-user-select: none;
     }
-    main { text-align: center; }
-    .spinner {
-      width: 32px;
-      height: 32px;
-      margin: 0 auto 16px;
-      border: 3px solid color-mix(in srgb, var(--accent) 25%, transparent);
-      border-top-color: var(--accent);
+    .radar {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 92vmin;
+      height: 92vmin;
+    }
+    .grid, .scan, .sweep { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .grid { fill: none; stroke: var(--green); }
+    .grid * { vector-effect: non-scaling-stroke; }
+    .rings { opacity: 0.2; }
+    .spokes { opacity: 0.09; }
+    .ticks { opacity: 0.35; }
+    .sweep {
+      /* Leaves the space around the logo free, up to the first ring */
+      -webkit-mask: radial-gradient(closest-side, transparent 25%, #000 25.2%);
+      mask: radial-gradient(closest-side, transparent 25%, #000 25.2%);
+      animation: sweep var(--sweep-time) linear infinite;
+    }
+    /* Fades like phosphor: fast right behind the beam, then slowly */
+    .afterglow {
+      position: absolute;
+      inset: 0;
       border-radius: 50%;
-      animation: spin 0.8s linear infinite;
+      background: conic-gradient(
+        transparent 200deg,
+        rgba(163, 217, 184, 0.02) 250deg,
+        rgba(163, 217, 184, 0.05) 295deg,
+        rgba(163, 217, 184, 0.1) 325deg,
+        rgba(163, 217, 184, 0.18) 346deg,
+        rgba(163, 217, 184, 0.3) 360deg
+      );
+      animation: appear 1s linear;
     }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    #error { display: none; max-width: 420px; }
-    #error p { color: var(--muted); }
-    body.failed #loading { display: none; }
+    .beam {
+      position: absolute;
+      left: calc(50% - 1px);
+      width: 2px;
+      height: 50%;
+      background: var(--green);
+      opacity: 0.8;
+    }
+    /* The glow keeps the black part of the logo readable. No blur under 1px, WebKit skips it. */
+    .logo {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 20%;
+      height: 20%;
+      filter: drop-shadow(0 0 12px rgba(248, 246, 241, 0.4));
+    }
+    /* An echo at --turn (clockwise) lights up when the beam hits it. The beam widens with distance, so far echoes are longer. */
+    .blip {
+      --length: calc(var(--size) * (1 + var(--distance)));
+      position: absolute;
+      left: calc(50% + 50% * var(--distance) * sin(var(--turn) * 1turn));
+      top: calc(50% - 50% * var(--distance) * cos(var(--turn) * 1turn));
+      width: var(--length);
+      height: var(--size);
+      margin: calc(var(--size) / -2) calc(var(--length) / -2);
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 6px rgba(163, 217, 184, 0.5);
+      transform: rotate(calc(var(--turn) * 1turn));
+      opacity: 0;
+      animation: blip var(--sweep-time) linear calc(var(--sweep-time) * var(--turn)) infinite;
+    }
+    #error {
+      display: none;
+      position: absolute;
+      top: calc(50% + 10vmin + 12px);
+      left: 50%;
+      width: 440px;
+      transform: translateX(-50%);
+      text-align: center;
+      color: var(--text-muted);
+      font: 14px/20px 'Instrument Sans', system-ui, sans-serif;
+    }
+    h1 {
+      margin: 0 0 4px;
+      color: var(--text-strong);
+      font: 400 20px/28px 'Asul', Georgia, serif;
+    }
+    p { margin: 0; }
     body.failed #error { display: block; }
+    body.failed .sweep, body.failed .blip { display: none; }
+    body.failed .grid { opacity: 0.3; }
+
+    /* Exit into the app: the rings fly past, the logo goes last. Has to fit into EXIT_ANIMATION in main.rs. */
+    body.ready .scan { opacity: 0; transition: opacity 0.2s ease-out; }
+    body.ready .grid { opacity: 0; transform: scale(1.8); transition: opacity 0.4s ease-in, transform 0.4s ease-in; }
+    body.ready .logo { opacity: 0; transform: scale(1.12); transition: opacity 0.2s ease-in 0.2s, transform 0.4s ease-in; }
+
+    @keyframes sweep { to { transform: rotate(360deg); } }
+    @keyframes appear { from { opacity: 0; } }
+    @keyframes blip {
+      0% { opacity: 1; }
+      12% { opacity: 0.7; }
+      30% { opacity: 0.42; }
+      55% { opacity: 0.2; }
+      80% { opacity: 0.09; }
+      100% { opacity: 0.04; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .sweep, .afterglow, .blip { animation: none; }
+      .blip { opacity: 0.6; }
+      body.ready .grid, body.ready .logo { transform: none; }
+    }
   </style>
 </head>
 <body>
-  <main id="loading">
-    <div class="spinner"></div>
-    <div>Job Radar wird gestartet…</div>
-  </main>
-  <main id="error">
-    <strong>Job Radar konnte nicht starten.</strong>
+  <div class="radar" role="img" aria-label="German Job Radar wird gestartet">
+    <svg class="grid" viewBox="0 0 1000 1000">
+      <g class="rings">
+        <circle cx="500" cy="500" r="125"/>
+        <circle cx="500" cy="500" r="187.5"/>
+        <circle cx="500" cy="500" r="250"/>
+        <circle cx="500" cy="500" r="312.5"/>
+        <circle cx="500" cy="500" r="375"/>
+        <circle cx="500" cy="500" r="437.5"/>
+        <circle cx="500" cy="500" r="499"/>
+      </g>
+      <path class="spokes" d="M500.0 375.0L500.0 1.0M562.5 391.7L749.5 67.9M608.3 437.5L932.1 250.5M625.0 500.0L999.0 500.0M608.3 562.5L932.1 749.5M562.5 608.3L749.5 932.1M500.0 625.0L500.0 999.0M437.5 608.3L250.5 932.1M391.7 562.5L67.9 749.5M375.0 500.0L1.0 500.0M391.7 437.5L67.9 250.5M437.5 391.7L250.5 67.9"/>
+      <path class="ticks" d="M500.0 1.0L500.0 20.0M543.5 2.9L542.7 11.9M586.7 8.6L585.1 17.4M629.2 18.0L626.8 26.7M670.7 31.1L667.6 39.6M710.9 47.8L707.1 55.9M749.5 67.9L740.0 84.3M786.2 91.2L781.1 98.6M820.8 117.7L815.0 124.6M852.8 147.2L846.5 153.5M882.3 179.2L875.4 185.0M908.8 213.8L901.4 218.9M932.1 250.5L915.7 260.0M952.2 289.1L944.1 292.9M968.9 329.3L960.4 332.4M982.0 370.8L973.3 373.2M991.4 413.3L982.6 414.9M997.1 456.5L988.1 457.3M999.0 500.0L980.0 500.0M997.1 543.5L988.1 542.7M991.4 586.7L982.6 585.1M982.0 629.2L973.3 626.8M968.9 670.7L960.4 667.6M952.2 710.9L944.1 707.1M932.1 749.5L915.7 740.0M908.8 786.2L901.4 781.1M882.3 820.8L875.4 815.0M852.8 852.8L846.5 846.5M820.8 882.3L815.0 875.4M786.2 908.8L781.1 901.4M749.5 932.1L740.0 915.7M710.9 952.2L707.1 944.1M670.7 968.9L667.6 960.4M629.2 982.0L626.8 973.3M586.7 991.4L585.1 982.6M543.5 997.1L542.7 988.1M500.0 999.0L500.0 980.0M456.5 997.1L457.3 988.1M413.3 991.4L414.9 982.6M370.8 982.0L373.2 973.3M329.3 968.9L332.4 960.4M289.1 952.2L292.9 944.1M250.5 932.1L260.0 915.7M213.8 908.8L218.9 901.4M179.2 882.3L185.0 875.4M147.2 852.8L153.5 846.5M117.7 820.8L124.6 815.0M91.2 786.2L98.6 781.1M67.9 749.5L84.3 740.0M47.8 710.9L55.9 707.1M31.1 670.7L39.6 667.6M18.0 629.2L26.7 626.8M8.6 586.7L17.4 585.1M2.9 543.5L11.9 542.7M1.0 500.0L20.0 500.0M2.9 456.5L11.9 457.3M8.6 413.3L17.4 414.9M18.0 370.8L26.7 373.2M31.1 329.3L39.6 332.4M47.8 289.1L55.9 292.9M67.9 250.5L84.3 260.0M91.2 213.8L98.6 218.9M117.7 179.2L124.6 185.0M147.2 147.2L153.5 153.5M179.2 117.7L185.0 124.6M213.8 91.2L218.9 98.6M250.5 67.9L260.0 84.3M289.1 47.8L292.9 55.9M329.3 31.1L332.4 39.6M370.8 18.0L373.2 26.7M413.3 8.6L414.9 17.4M456.5 2.9L457.3 11.9"/>
+    </svg>
+    <div class="scan">
+      <div class="sweep">
+        <div class="afterglow"></div>
+        <div class="beam"></div>
+      </div>
+      <i class="blip" style="--turn: 0.035; --distance: 0.68; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.05; --distance: 0.73; --size: 4px"></i>
+      <i class="blip" style="--turn: 0.094; --distance: 0.41; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.118; --distance: 0.86; --size: 6px"></i>
+      <i class="blip" style="--turn: 0.171; --distance: 0.57; --size: 6px"></i>
+      <i class="blip" style="--turn: 0.183; --distance: 0.61; --size: 4px"></i>
+      <i class="blip" style="--turn: 0.19; --distance: 0.54; --size: 3px"></i>
+      <i class="blip" style="--turn: 0.262; --distance: 0.8; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.315; --distance: 0.35; --size: 4px"></i>
+      <i class="blip" style="--turn: 0.347; --distance: 0.69; --size: 6px"></i>
+      <i class="blip" style="--turn: 0.391; --distance: 0.9; --size: 4px"></i>
+      <i class="blip" style="--turn: 0.402; --distance: 0.86; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.452; --distance: 0.49; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.52; --distance: 0.77; --size: 6px"></i>
+      <i class="blip" style="--turn: 0.547; --distance: 0.38; --size: 4px"></i>
+      <i class="blip" style="--turn: 0.603; --distance: 0.65; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.612; --distance: 0.7; --size: 4px"></i>
+      <i class="blip" style="--turn: 0.668; --distance: 0.92; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.705; --distance: 0.46; --size: 6px"></i>
+      <i class="blip" style="--turn: 0.764; --distance: 0.78; --size: 4px"></i>
+      <i class="blip" style="--turn: 0.776; --distance: 0.74; --size: 6px"></i>
+      <i class="blip" style="--turn: 0.838; --distance: 0.55; --size: 4px"></i>
+      <i class="blip" style="--turn: 0.881; --distance: 0.83; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.932; --distance: 0.4; --size: 5px"></i>
+      <i class="blip" style="--turn: 0.957; --distance: 0.63; --size: 4px"></i>
+    </div>
+    <img class="logo" src="logo.svg" alt="">
+  </div>
+  <main id="error" role="alert">
+    <h1>German Job Radar konnte nicht starten.</h1>
     <p>Details stehen in <code>jobradar.log</code> im App-Datenordner. Schließe das Fenster und versuche es erneut.</p>
   </main>
   <script>
-    // The shell navigates to #failed when the backend can't start
+    // The shell navigates to #ready once the backend runs, or to #failed when it can't start
     function update() {
+      document.body.classList.toggle('ready', location.hash === '#ready');
       document.body.classList.toggle('failed', location.hash === '#failed');
     }
     window.addEventListener('hashchange', update);

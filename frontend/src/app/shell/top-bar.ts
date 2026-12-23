@@ -1,3 +1,4 @@
+import { NgOptimizedImage } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Icon } from '../icons/icon';
@@ -18,59 +19,109 @@ const BLOCKED_HINTS: Record<SearchBlockedReason, string> = {
 
 @Component({
   selector: 'header[app-top-bar]',
-  imports: [RouterLink, Icon, PopupMessage, StatusLine],
+  imports: [NgOptimizedImage, RouterLink, Icon, PopupMessage, StatusLine],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <span class="wordmark">Job Radar</span>
+    <div class="brand">
+      <img class="logo" ngSrc="logo.svg" width="40" height="40" alt="" />
+      <span class="wordmark">German Job Radar</span>
+    </div>
 
-    @if (isRunning()) {
-      <button
-        type="button"
-        class="search-button btn-soft"
-        [disabled]="isCanceling()"
-        (click)="cancel()"
-      >
-        <app-icon name="stop-filled-alt" />
-        <span>{{ isCanceling() ? 'Wird abgebrochen…' : 'Abbrechen' }}</span>
-      </button>
-    } @else {
-      <button
-        type="button"
-        class="search-button btn-primary"
-        [disabled]="!canStart()"
-        [attr.aria-describedby]="blockedHint() ? 'search-blocked-hint' : null"
-        (click)="start()"
-      >
-        <app-icon name="search" />
-        <span>Suchen</span>
-      </button>
-      @if (blockedHint(); as hint) {
-        <!-- A profile hint leads to the fields that are missing. -->
-        @if (hint === profileHint) {
-          <a id="search-blocked-hint" class="hint" routerLink="/settings">{{ hint }}</a>
+    <div class="search">
+      @if (isRunning()) {
+        <button
+          type="button"
+          class="search-button is-running"
+          [disabled]="isCanceling()"
+          (click)="cancel()"
+        >
+          <span class="radar" aria-hidden="true"></span>
+          <app-icon name="stop-filled-alt" />
+          <span>{{ isCanceling() ? 'Wird abgebrochen…' : 'Abbrechen' }}</span>
+        </button>
+        <app-status-line />
+      } @else {
+        <button
+          type="button"
+          class="search-button"
+          [disabled]="!canStart()"
+          [attr.aria-describedby]="blockedHint() ? 'search-blocked-hint' : null"
+          (click)="start()"
+        >
+          <app-icon name="search" />
+          <span>Jobs suchen</span>
+        </button>
+        <!-- A blocked search shows only why, not the last search. -->
+        @if (blockedHint(); as hint) {
+          <!-- A profile hint leads to the fields that are missing. -->
+          @if (hint === profileHint) {
+            <a id="search-blocked-hint" class="hint" routerLink="/settings">{{ hint }}</a>
+          } @else {
+            <span id="search-blocked-hint" class="hint">{{ hint }}</span>
+          }
         } @else {
-          <span id="search-blocked-hint" class="hint">{{ hint }}</span>
+          <app-status-line />
         }
       }
-    }
+    </div>
 
-    <app-status-line />
-    <app-popup-message />
-
-    @if (isRunning()) {
-      <div class="scan-track" aria-hidden="true"><div class="scan"></div></div>
-    }
+    <div class="end">
+      <app-popup-message />
+    </div>
   `,
   styles: `
+    /* Mirrors the columns below, so the search button centers on the list column. */
     :host {
-      position: relative;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--space-5);
-      min-height: var(--top-bar-height);
-      padding: var(--space-3) var(--space-6);
+      column-gap: var(--columns-gap);
       background: var(--bg-page);
+      /* Covers cards the desktop app's WebKit leaks above the columns when zoomed. */
+      position: relative;
+      z-index: 5;
+      box-shadow: 0 var(--columns-padding-top) 0 var(--bg-page);
+    }
+
+    .brand {
+      flex: 1 1 var(--sidebar-width);
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      height: var(--top-bar-height);
+      padding-left: var(--space-6);
+    }
+
+    /* The loading screen's glow (desktop/ui/index.html), scaled to this size */
+    .logo {
+      filter: drop-shadow(0 0 4px rgba(248, 246, 241, 0.4));
+    }
+
+    .wordmark {
+      white-space: nowrap;
+      font-weight: 600;
+      font-size: var(--text-md);
+      letter-spacing: -0.005em;
+      color: var(--text-strong);
+    }
+
+    /* Button in the middle, the hint or status line starts right of it. */
+    .search {
+      flex: 999 1 var(--list-column-basis);
+      align-self: flex-start;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      column-gap: var(--space-5);
+      min-width: 0;
+    }
+
+    /* Narrow, the popup gets its own row, which is empty without one. */
+    .end {
+      flex: 1 1 100%;
+      display: flex;
+      min-width: 0;
+      padding-right: var(--space-6);
     }
 
     @media (min-width: 1220px) {
@@ -78,31 +129,84 @@ const BLOCKED_HINTS: Record<SearchBlockedReason, string> = {
         position: sticky;
         top: 0;
         z-index: 5;
+        flex-wrap: nowrap;
+      }
+
+      .end {
+        flex: 999 1 var(--details-column-basis);
       }
     }
 
-    .wordmark {
-      padding-right: var(--space-3);
-      font-weight: 600;
-      font-size: var(--text-md);
-      letter-spacing: -0.005em;
-      color: var(--text-strong);
-    }
-
+    /* A tab against the window's top edge, as the sidebar sits against the left one. Ends where the logo's 40px box ends. */
     .search-button {
+      position: relative;
+      isolation: isolate;
+      grid-column: 2;
       display: flex;
       align-items: center;
+      justify-content: center;
       gap: var(--space-2);
-      height: 40px;
-      padding: 0 var(--space-4) 0 var(--space-3);
-      border-radius: var(--radius-button);
+      width: 196px;
+      height: calc((var(--top-bar-height) + 40px) / 2);
+      border: 0;
+      border-radius: 0 0 var(--radius-button) var(--radius-button);
+      overflow: hidden;
+      background: var(--text);
+      color: #100f0d;
+      box-shadow: 0 1px 2px rgba(10, 6, 2, 0.4);
+      font-size: var(--text-base);
       font-weight: 600;
       letter-spacing: 0.01em;
+      cursor: pointer;
+      transition:
+        background-color 0.15s,
+        box-shadow 0.2s;
     }
 
-    /* Pulls the hint next to the button, the bar's gap is meant for the main parts. */
+    .search-button:hover:enabled {
+      background: #fbf8f2;
+      box-shadow:
+        0 1px 2px rgba(10, 6, 2, 0.4),
+        0 6px 18px -8px rgba(255, 236, 210, 0.3);
+    }
+
+    .search-button:disabled {
+      cursor: not-allowed;
+      background: var(--bg-dialog);
+      color: var(--text-dimmer);
+      box-shadow: none;
+    }
+
+    .search-button.is-running {
+      background: var(--bg-dialog);
+      color: var(--text);
+      box-shadow: inset 0 0 0 1px var(--line-strong);
+    }
+
+    .search-button.is-running:hover:enabled {
+      background: color-mix(in srgb, var(--bg-dialog), white 4%);
+    }
+
+    /* A slow radar sweep from the top edge while a run is going. */
+    .radar {
+      position: absolute;
+      z-index: -1;
+      left: 50%;
+      top: 0;
+      width: 240px;
+      height: 240px;
+      margin: -120px 0 0 -120px;
+      border-radius: 50%;
+      background: conic-gradient(
+        from 90deg,
+        color-mix(in srgb, var(--fit-high) 14%, transparent),
+        transparent 60deg
+      );
+      animation: sweep 4.5s linear infinite;
+    }
+
     .hint {
-      margin-left: calc(-1 * var(--space-2));
+      white-space: nowrap;
       font-size: var(--text-sm);
       color: var(--text-dim);
     }
@@ -118,43 +222,15 @@ const BLOCKED_HINTS: Record<SearchBlockedReason, string> = {
       text-decoration-color: currentColor;
     }
 
-    .scan-track {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: -1px;
-      height: 1px;
-      background: var(--line);
-      overflow: hidden;
-    }
-
-    .scan {
-      height: 100%;
-      background: linear-gradient(
-        90deg,
-        transparent,
-        var(--fit-high) 40%,
-        #e4f5ea 50%,
-        var(--fit-high) 60%,
-        transparent
-      );
-      background-size: 200% 100%;
-      animation: scan 1.8s linear infinite;
-    }
-
-    @keyframes scan {
-      from {
-        background-position: 100% 0;
-      }
+    @keyframes sweep {
       to {
-        background-position: -100% 0;
+        transform: rotate(360deg);
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .scan {
+      .radar {
         animation: none;
-        background: var(--fit-medium);
       }
     }
   `,
@@ -164,7 +240,7 @@ export class TopBar {
   private readonly runService = inject(RunService);
 
   private readonly latestRunId = computed(() => this.statusService.status()?.search.run?.id ?? null);
-  /** Latest run id at the "Suchen" click, cleared implicitly once a newer run shows up. */
+  /** Latest run id at the "Jobs suchen" click, cleared implicitly once a newer run shows up. */
   private readonly runIdBeforeStart = signal<number | null | undefined>(undefined);
   private readonly cancelingRunId = signal<number | null>(null);
 

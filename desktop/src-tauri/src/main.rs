@@ -16,6 +16,8 @@ use tauri_plugin_opener::OpenerExt;
 // Printed by the backend's DesktopShellBridge once it serves requests
 const READY_MARKER: &str = "JOBRADAR_READY";
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+// The exit of the loading page takes 400 ms, see body.ready in ui/index.html
+const EXIT_ANIMATION: Duration = Duration::from_millis(430);
 
 struct Backend(Mutex<Option<Child>>);
 
@@ -38,7 +40,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to build Job Radar")
+        .expect("failed to build German Job Radar")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 stop_backend(app);
@@ -106,7 +108,9 @@ fn start_backend(app: &AppHandle) -> Result<(), Box<dyn Error>> {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if !is_ready && line.trim() == READY_MARKER {
                 is_ready = true;
-                show_backend(&app, port);
+                // On its own thread, so waiting for the animation doesn't stop the draining
+                let app = app.clone();
+                thread::spawn(move || show_backend(&app, port));
             }
         }
         if !is_ready {
@@ -143,17 +147,23 @@ fn free_port() -> std::io::Result<u16> {
 }
 
 fn show_backend(app: &AppHandle, port: u16) {
+    show_loading_state(app, "ready");
+    thread::sleep(EXIT_ANIMATION);
     if let Some(window) = app.get_webview_window("main") {
         let url = Url::parse(&format!("http://127.0.0.1:{port}/")).expect("valid backend URL");
         let _ = window.navigate(url);
     }
 }
 
-// A fragment instead of eval, so it also works before the loading page has finished loading
 fn show_error(app: &AppHandle) {
+    show_loading_state(app, "failed");
+}
+
+// A fragment instead of eval, so it also works before the loading page has finished loading
+fn show_loading_state(app: &AppHandle, state: &str) {
     if let Some(window) = app.get_webview_window("main") {
         if let Ok(mut url) = window.url() {
-            url.set_fragment(Some("failed"));
+            url.set_fragment(Some(state));
             let _ = window.navigate(url);
         }
     }

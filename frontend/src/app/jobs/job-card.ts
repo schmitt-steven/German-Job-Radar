@@ -211,16 +211,19 @@ const STATUS_TAGS: Record<JobStatus, StatusTag | null> = {
       color: var(--text-secondary);
     }
 
-    /* Zusage in the fit-high mint, Absage in the red. The paler mint needs the stronger tint. */
+    /* The outcomes are solid, so they stand out from the neutral Beworben. */
+    .status-offered,
+    .status-rejected {
+      font-weight: 600;
+      color: var(--bg-page);
+    }
+
     .status-offered {
-      background: rgba(163, 217, 184, 0.24);
-      /* Lighter than --fit-high, which is too close to its own tint to read. */
-      color: #d2f0dd;
+      background: var(--fit-high);
     }
 
     .status-rejected {
-      background: rgba(229, 115, 111, 0.14);
-      color: var(--red-text);
+      background: var(--red);
     }
 
     .badge-outline {
