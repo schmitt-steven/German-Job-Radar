@@ -21,8 +21,11 @@ function popupFor(run: Run): PopupContent | null {
       // The user canceled it, and the status line already says "abgebrochen".
       return null;
     case 'FAILED':
-      // TODO: "Details" to the run details, once they exist.
-      return { headline: 'Suche fehlgeschlagen', detail: null, action: null };
+      return {
+        headline: 'Suche fehlgeschlagen',
+        detail: null,
+        action: { label: 'Details', route: ['/runs', String(run.id)], queryParams: null },
+      };
     default:
       return run.isInitialSearch ? initialSearchPopup(run) : newJobsPopup(run);
   }

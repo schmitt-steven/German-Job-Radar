@@ -242,8 +242,7 @@ function withSelectedValue(options: string[], picked: string | null): string[] {
     @media (min-width: 1220px) {
       :host {
         position: sticky;
-        /* Sticks at the list's top edge, not below its top padding. */
-        top: calc(-1 * var(--column-padding));
+        top: 0;
         z-index: 3;
         margin: calc(-1 * var(--space-4)) calc(-1 * var(--tab-reach)) 0 calc(-1 * var(--column-padding));
         padding: var(--space-4) var(--tab-reach) var(--space-3) var(--column-padding);

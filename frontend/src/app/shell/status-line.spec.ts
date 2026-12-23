@@ -1,3 +1,4 @@
+import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { StatusService } from '../status/status-service';
@@ -19,6 +20,11 @@ function run(overrides: Partial<Run>): Run {
     failedSourceCount: 0,
     checkedJobCount: 0,
     sourceResults: [],
+    goneJobCount: 0,
+    searchTerms: null,
+    locationPlz: null,
+    locationName: null,
+    searchRadius: null,
     ...overrides,
   };
 }
@@ -39,7 +45,7 @@ describe('StatusLine', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [StatusLine],
-      providers: [{ provide: StatusService, useValue: { status: current.asReadonly() } }],
+      providers: [provideRouter([]), { provide: StatusService, useValue: { status: current.asReadonly() } }],
     });
   });
 
@@ -52,7 +58,7 @@ describe('StatusLine', () => {
 
   async function textFor(latestRun: Run | null): Promise<string> {
     const element = await render(status(latestRun));
-    return [...element.querySelectorAll('span')].map((span) => span.textContent).join(' ').trim();
+    return [...element.querySelectorAll('span, a')].map((part) => part.textContent).join(' ').trim();
   }
 
   it('is empty before the first status', async () => {
@@ -86,12 +92,20 @@ describe('StatusLine', () => {
     expect(await textFor(run({ overallStatus: 'CANCELED' }))).toBe('Letzte Suche abgebrochen');
   });
 
-  it('colors the dot by state', async () => {
-    const dotOf = async (latestRun: Run) =>
-      (await render(status(latestRun))).querySelector('.dot')!.classList;
+  it('links a failed or canceled search to its run', async () => {
+    const failed = await render(status(run({ id: 7, overallStatus: 'FAILED' })));
+    expect(failed.querySelector('a')?.getAttribute('href')).toBe('/runs/7');
 
-    expect(await dotOf(run({ overallStatus: 'RUNNING', phase: 'FETCHING' }))).toContain('busy');
-    expect(await dotOf(run({ overallStatus: 'FAILED' }))).toContain('error');
-    expect(await dotOf(run({ overallStatus: 'SUCCESS' }))).toContain('idle');
+    const finished = await render(status(run({ overallStatus: 'SUCCESS' })));
+    expect(finished.querySelector('a')).toBeNull();
+  });
+
+
+  it('colors only a failed search red', async () => {
+    const failed = await render(status(run({ overallStatus: 'FAILED' })));
+    expect(failed.querySelector('.value')?.classList).toContain('error');
+
+    const canceled = await render(status(run({ overallStatus: 'CANCELED' })));
+    expect(canceled.querySelector('.value')?.classList).not.toContain('error');
   });
 });

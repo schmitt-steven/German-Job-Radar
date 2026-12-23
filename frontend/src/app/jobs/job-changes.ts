@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, finalize } from 'rxjs';
+import { Observable, finalize, tap } from 'rxjs';
 import { StatusService } from '../status/status-service';
 import { JobService } from './job-service';
 import { JobDetail, JobStatus, JobSummary, JobUpdate, Reaction } from './job-types';
@@ -39,6 +39,14 @@ export class JobChanges {
 
     // Also on a failure or a cancel, so a wrong guess doesn't last until the next poll.
     return this.jobService.openJob(job.id).pipe(finalize(() => this.statusService.refresh()));
+  }
+
+  /** Opens a job that isn't in the loaded list, the counts follow once the backend answers. */
+  openById(id: number): Observable<JobDetail> {
+    return this.jobService.openJob(id).pipe(
+      tap((job) => this.remember({ ...job, isSeen: true })),
+      finalize(() => this.statusService.refresh()),
+    );
   }
 
   /** Sets the reaction, or takes it back if the job already has it. */

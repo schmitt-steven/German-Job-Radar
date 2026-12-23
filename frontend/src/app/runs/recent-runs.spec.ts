@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 import { Page } from '../page';
 import { StatusService } from '../status/status-service';
 import { Run, Status } from '../status/status-types';
@@ -12,6 +13,11 @@ import { RecentRuns } from './recent-runs';
   template: '<section app-recent-runs></section>',
 })
 class Host {}
+
+@Component({ template: '' })
+class Blank {}
+
+const HISTORY_URL = '/api/runs?page=0&size=10';
 
 function run(id: number, overrides: Partial<Run> = {}): Run {
   return {
@@ -28,6 +34,11 @@ function run(id: number, overrides: Partial<Run> = {}): Run {
     failedSourceCount: 0,
     checkedJobCount: 212,
     sourceResults: [],
+    goneJobCount: 0,
+    searchTerms: null,
+    locationPlz: null,
+    locationName: null,
+    searchRadius: null,
     ...overrides,
   };
 }
@@ -45,7 +56,7 @@ function status(latestRun: Run | null): Status {
 function page(runs: Run[]): Page<Run> {
   return {
     content: runs,
-    page: { size: 4, number: 0, totalElements: runs.length, totalPages: 1 },
+    page: { size: 10, number: 0, totalElements: runs.length, totalPages: 1 },
   };
 }
 
@@ -59,6 +70,10 @@ describe('RecentRuns', () => {
     TestBed.configureTestingModule({
       imports: [Host],
       providers: [
+        provideRouter([
+          { path: 'runs', component: Blank },
+          { path: 'runs/:id', component: Blank },
+        ]),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: StatusService, useValue: { status: current.asReadonly() } },
@@ -75,64 +90,94 @@ describe('RecentRuns', () => {
     fixture.detectChanges();
   }
 
+  function element(): HTMLElement {
+    return fixture.nativeElement as HTMLElement;
+  }
+
   function rows(): string[] {
-    return [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')].map((row) =>
-      [...row.querySelectorAll('.time, .outcome, .detail')].map((span) => span.textContent).join(' | '),
+    return [...element().querySelectorAll('li')].map((row) =>
+      [...row.querySelectorAll('.time, .outcome')].map((span) => span.textContent).join(' | '),
     );
   }
 
   function section(): HTMLElement {
-    return (fixture.nativeElement as HTMLElement).querySelector('section')!;
+    return element().querySelector('section')!;
   }
 
   it('waits for the first status before loading the history', async () => {
     await settle();
-    http.expectNone('/api/runs?size=4');
+    http.expectNone(HISTORY_URL);
 
     current.set(status(run(3)));
     await settle();
-    http.expectOne('/api/runs?size=4').flush(page([run(3), run(2)]));
+    http.expectOne(HISTORY_URL).flush(page([run(3), run(2)]));
     await settle();
 
-    const row = `01.03.2025, ${rowTime()} | +6 Jobs | 1 Quelle · 212 Jobs geprüft`;
+    const row = `01.03.2025, ${rowTime()} | +6 Jobs`;
     expect(rows()).toEqual([row, row]);
   });
 
   it('is hidden before the first run', async () => {
     current.set(status(null));
     await settle();
-    http.expectOne('/api/runs?size=4').flush(page([]));
+    http.expectOne(HISTORY_URL).flush(page([]));
     await settle();
 
     expect(section().hidden).toBe(true);
   });
 
+  it('shows up to 10 runs, each linking to its run, and a link to all runs', async () => {
+    const runs = Array.from({ length: 12 }, (_, index) => run(12 - index));
+    current.set(status(runs[0]));
+    await settle();
+    http.expectOne(HISTORY_URL).flush(page(runs));
+    await settle();
+
+    const links = [...element().querySelectorAll('li a')];
+    expect(links.length).toBe(10);
+    expect(links[0].getAttribute('href')).toBe('/runs/12');
+    const all = element().querySelector('a.all')!;
+    expect(all.textContent).toBe('Alle Suchläufe');
+    expect(all.getAttribute('href')).toBe('/runs');
+  });
+
+  it('marks the run that is open', async () => {
+    current.set(status(run(3)));
+    await settle();
+    http.expectOne(HISTORY_URL).flush(page([run(3), run(2)]));
+    await TestBed.inject(Router).navigateByUrl('/runs/2');
+    await settle();
+
+    const current_ = [...element().querySelectorAll('li a')].map((link) => link.getAttribute('aria-current'));
+    expect(current_).toEqual([null, 'page']);
+  });
+
   it('shows a new run from the status at once and reloads the history for it', async () => {
     current.set(status(run(3)));
     await settle();
-    http.expectOne('/api/runs?size=4').flush(page([run(3), run(2), run(1)]));
+    http.expectOne(HISTORY_URL).flush(page([run(3), run(2), run(1)]));
 
-    current.set(status(run(4, { overallStatus: 'RUNNING', finishedAt: null, newJobCount: 0, checkedJobCount: 85 })));
+    current.set(status(run(4, { overallStatus: 'RUNNING', finishedAt: null, newJobCount: 0 })));
     await settle();
 
-    expect(rows()[0]).toContain('läuft… | 1 Quelle · 85 Jobs geprüft');
+    expect(rows()[0]).toContain('läuft…');
     expect(rows().length).toBe(4);
-    http.expectOne('/api/runs?size=4').flush(page([run(4), run(3), run(2), run(1)]));
+    http.expectOne(HISTORY_URL).flush(page([run(4), run(3), run(2), run(1)]));
   });
 
   it('describes failed and canceled runs', async () => {
     current.set(status(run(3, { overallStatus: 'FAILED' })));
     await settle();
-    http.expectOne('/api/runs?size=4').flush(page([
+    http.expectOne(HISTORY_URL).flush(page([
       run(3, { overallStatus: 'FAILED' }),
-      run(2, { overallStatus: 'CANCELED', sourceCount: 2, checkedJobCount: 0 }),
+      run(2, { overallStatus: 'CANCELED' }),
       run(1, { newJobCount: 1 }),
     ]));
     await settle();
 
-    expect(rows()[0]).toContain('fehlgeschlagen');
-    expect(rows()[1]).toMatch(/abgebrochen \| 2 Quellen$/);
-    expect(rows()[2]).toContain('+1 Job |');
+    expect(rows()[0]).toMatch(/fehlgeschlagen$/);
+    expect(rows()[1]).toMatch(/abgebrochen$/);
+    expect(rows()[2]).toMatch(/\+1 Job$/);
   });
 });
 

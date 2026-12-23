@@ -1,23 +1,24 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { RouterLink, RouterLinkActive } from '@angular/router';
 import { EMPTY, catchError, filter, map, switchMap } from 'rxjs';
 import { StatusService } from '../status/status-service';
 import { Run } from '../status/status-types';
 import { RunService } from './run-service';
 import { formatRunTime } from './run-time';
 
-const RUN_COUNT = 4;
+const RUN_COUNT = 10;
 
 interface RunRow {
   id: number;
   time: string;
   outcome: string;
   isFailed: boolean;
-  detail: string;
 }
 
 @Component({
   selector: 'section[app-recent-runs]',
+  imports: [RouterLink, RouterLinkActive],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { 'aria-labelledby': 'recent-runs-label', '[hidden]': 'rows().length === 0' },
   template: `
@@ -25,19 +26,26 @@ interface RunRow {
     <ol>
       @for (row of rows(); track row.id) {
         <li>
-          <span class="head">
+          <a
+            class="run"
+            [routerLink]="['/runs', row.id]"
+            routerLinkActive
+            [routerLinkActiveOptions]="{ exact: true }"
+            ariaCurrentWhenActive="page"
+          >
             <span class="time">{{ row.time }}</span>
             <span class="outcome" [class.failed]="row.isFailed">{{ row.outcome }}</span>
-          </span>
-          <span class="detail">{{ row.detail }}</span>
+          </a>
         </li>
       }
     </ol>
+    <a class="all" routerLink="/runs">Alle Suchläufe</a>
   `,
   styles: `
     :host {
       display: flex;
       flex-direction: column;
+      gap: 1px;
     }
 
     :host([hidden]) {
@@ -53,22 +61,24 @@ interface RunRow {
       list-style: none;
     }
 
-    li {
+    a {
       display: flex;
-      flex-direction: column;
-      gap: var(--space-0-5);
-      padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
+      align-items: center;
+      gap: var(--space-2);
+      height: 36px;
+      padding: 0 var(--space-3) 0 var(--space-6);
+      border-radius: 0 var(--radius-control) var(--radius-control) 0;
+      text-decoration: none;
+      transition: background 0.15s;
     }
 
-    .head {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: var(--space-2);
+    a:hover {
+      background: rgba(255, 255, 255, 0.035);
     }
 
     .time {
       display: inline-block;
+      flex: 1;
       font-weight: 500;
       color: var(--text-secondary);
     }
@@ -88,9 +98,23 @@ interface RunRow {
       color: var(--red-text);
     }
 
-    .detail {
+    .run[aria-current] {
+      background:
+        linear-gradient(to top, rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0) 65%),
+        rgba(255, 255, 255, 0.06);
+    }
+
+    .run[aria-current] .time {
+      color: var(--text-strong);
+    }
+
+    .all {
       font-size: var(--text-sm);
       color: var(--text-dim);
+    }
+
+    .all:hover {
+      color: var(--text-secondary);
     }
   `,
 })
@@ -108,7 +132,7 @@ export class RecentRuns {
     toObservable(this.latestRunId).pipe(
       filter((id) => id !== undefined),
       switchMap(() =>
-        this.runService.getRecent(RUN_COUNT).pipe(
+        this.runService.getPage(0, RUN_COUNT).pipe(
           map((page) => page.content),
           // Keeps the last list while the backend is unreachable.
           catchError(() => EMPTY),
@@ -129,15 +153,11 @@ export class RecentRuns {
 }
 
 function toRow(run: Run, now: Date): RunRow {
-  const sources = `${run.sourceCount} ${run.sourceCount === 1 ? 'Quelle' : 'Quellen'}`;
-  const checked = `${run.checkedJobCount} ${run.checkedJobCount === 1 ? 'Job' : 'Jobs'} geprüft`;
   return {
     id: run.id,
     time: formatRunTime(new Date(run.startedAt), now),
     outcome: outcomeOf(run),
     isFailed: run.overallStatus === 'FAILED',
-    // A canceled run saved nothing, so it has nothing checked to show.
-    detail: run.overallStatus === 'CANCELED' ? sources : `${sources} · ${checked}`,
   };
 }
 

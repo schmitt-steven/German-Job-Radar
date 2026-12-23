@@ -20,8 +20,14 @@ export interface Run {
   phase: RunPhase | null;
   remainingCount: number | null;
   newJobCount: number;
+  goneJobCount: number;
   isInitialSearch: boolean;
   sourceCount: number;
+  /** What the run searched for, null for runs from before it was stored. */
+  searchTerms: string[] | null;
+  locationPlz: string | null;
+  locationName: string | null;
+  searchRadius: number | null;
   finishedSourceCount: number;
   failedSourceCount: number;
   checkedJobCount: number;

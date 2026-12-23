@@ -1,30 +1,40 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { StatusService } from '../status/status-service';
 import { Run } from '../status/status-types';
 import { formatRunTime } from '../runs/run-time';
 
-type Tone = 'idle' | 'busy' | 'error';
-
 /** "Letzte Suche:" is muted, the value bright (or red), the detail muted again. */
 interface StatusLineContent {
-  tone: Tone;
+  isError: boolean;
   label: string | null;
   value: string | null;
   detail: string | null;
+  /** The run the value opens in the runs view, for a failed or canceled one. */
+  runId?: number;
 }
 
 @Component({
   selector: 'app-status-line',
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { role: 'status' },
   template: `
     @if (content(); as content) {
-      <span class="dot" [class]="content.tone" aria-hidden="true"></span>
       @if (content.label) {
         <span>{{ content.label }}</span>
       }
       @if (content.value) {
-        <span class="value" [class.error]="content.tone === 'error'">{{ content.value }}</span>
+        @if (content.runId !== undefined) {
+          <a
+            class="value"
+            [class.error]="content.isError"
+            [routerLink]="['/runs', content.runId]"
+            >{{ content.value }}</a
+          >
+        } @else {
+          <span class="value" [class.error]="content.isError">{{ content.value }}</span>
+        }
       }
       @if (content.detail) {
         <span>{{ content.detail }}</span>
@@ -37,26 +47,9 @@ interface StatusLineContent {
       align-items: center;
       gap: var(--space-1-5);
       min-width: 0;
+      white-space: nowrap;
       font-size: var(--text-sm);
       color: var(--text-muted);
-    }
-
-    .dot {
-      flex: none;
-      width: 6px;
-      height: 6px;
-      margin-right: var(--space-1);
-      border-radius: 50%;
-      background: var(--fit-low);
-    }
-
-    .dot.busy {
-      background: var(--fit-high);
-      animation: pulse 1.6s ease-in-out infinite;
-    }
-
-    .dot.error {
-      background: var(--red);
     }
 
     .value {
@@ -67,16 +60,14 @@ interface StatusLineContent {
       color: var(--red-text);
     }
 
-    @keyframes pulse {
-      50% {
-        opacity: 0.35;
-      }
+    a.value {
+      text-decoration: underline;
+      text-decoration-color: var(--line-strong);
+      text-underline-offset: 3px;
     }
 
-    @media (prefers-reduced-motion: reduce) {
-      .dot.busy {
-        animation: none;
-      }
+    a.value:hover {
+      text-decoration-color: currentColor;
     }
   `,
 })
@@ -90,7 +81,7 @@ export class StatusLine {
     }
     const run = status.search.run;
     if (!run) {
-      return { tone: 'idle', label: 'Noch keine Suche', value: null, detail: null };
+      return { isError: false, label: 'Noch keine Suche', value: null, detail: null };
     }
     return describeRun(run, new Date());
   });
@@ -101,29 +92,35 @@ function describeRun(run: Run, now: Date): StatusLineContent {
     case 'RUNNING':
       if (run.phase === 'ANALYZING') {
         const detail = run.remainingCount === null ? null : `noch ${run.remainingCount}`;
-        return { tone: 'busy', label: null, value: 'Analysiere Jobs…', detail };
+        return { isError: false, label: null, value: 'Analysiere Jobs…', detail };
       }
       return {
-        tone: 'busy',
+        isError: false,
         label: null,
         value: 'Suche läuft…',
         detail: `${run.finishedSourceCount}/${run.sourceCount} Quellen`,
       };
     case 'FAILED':
-      return { tone: 'error', label: null, value: 'Letzte Suche fehlgeschlagen', detail: null };
+      return { isError: true, label: null, value: 'Letzte Suche fehlgeschlagen', detail: null, runId: run.id };
     case 'CANCELED':
-      return { tone: 'idle', label: null, value: 'Letzte Suche abgebrochen', detail: null };
+      return { isError: false, label: null, value: 'Letzte Suche abgebrochen', detail: null, runId: run.id };
     case 'SUCCESS':
     case 'PARTIAL': {
       const finishedAt = new Date(run.finishedAt ?? run.startedAt);
       return {
-        tone: 'idle',
+        isError: false,
         label: 'Letzte Suche:',
         value: formatRunTime(finishedAt, now),
         detail: failedSourcesText(run.failedSourceCount),
       };
     }
   }
+}
+
+/** The step of a running run in one line, "Suche läuft… 3/6 Quellen", as the status line shows it. */
+export function runningRunText(run: Run): string {
+  const content = describeRun(run, new Date());
+  return [content.value, content.detail].filter((part) => part !== null).join(' ');
 }
 
 function failedSourcesText(count: number): string | null {

@@ -85,6 +85,10 @@
   /* Wide layout (columns that scroll on their own) starts at 1220px, where the three columns fit. */
   --top-bar-height: 65px;
   --columns-gap: 12px;
+  --sidebar-width: 236px;
+  /* Flex bases of the list and details columns, shared with the top bar so its button centers on the list. */
+  --list-column-basis: 540px;
+  --details-column-basis: 420px;
   --column-padding: var(--space-6);
   --panel-padding: var(--space-7);
   /* How far the selected card reaches into the details panel (padding plus the column gap) */

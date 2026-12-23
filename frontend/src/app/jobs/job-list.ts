@@ -85,7 +85,7 @@ const TITLES: Record<JobView, string> = {
               [job]="job"
               [isOfflineBadgeShown]="isOfflineBadgeShown()"
               [isSelected]="job.id === selectedJob.id()"
-              (selected)="selectedJob.select(job)"
+              (selected)="void selectedJob.select(job)"
             ></li>
           }
         </ul>
@@ -109,6 +109,12 @@ const TITLES: Record<JobView, string> = {
       flex-wrap: wrap;
       align-items: baseline;
       gap: var(--space-3);
+    }
+
+    @media (min-width: 1220px) {
+      .heading {
+        padding-top: var(--column-padding);
+      }
     }
 
     h1 {

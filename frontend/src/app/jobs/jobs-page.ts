@@ -21,7 +21,7 @@ import { JobDetails } from './job-details';
     }
 
     .list {
-      flex: 999 1 540px;
+      flex: 999 1 var(--list-column-basis);
       min-width: 0;
       display: flex;
       flex-direction: column;
@@ -33,6 +33,7 @@ import { JobDetails } from './job-details';
       .list {
         overflow-y: auto;
         overscroll-behavior: none;
+        padding-top: 0;
         /* Reaches under the details by the gap plus 1px, so the selected card isn't clipped where it joins the panel. */
         margin-right: calc(-1 * var(--columns-gap) - 1px);
         padding-right: calc(var(--column-padding) + var(--columns-gap) + 1px);
@@ -40,7 +41,7 @@ import { JobDetails } from './job-details';
     }
 
     .details {
-      flex: 999 1 420px;
+      flex: 999 1 var(--details-column-basis);
       padding: var(--panel-padding) var(--panel-padding) var(--space-10);
       border-radius: var(--radius-panel) 0 0 var(--radius-panel);
       background: var(--bg-details);

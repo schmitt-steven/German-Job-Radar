@@ -1,3 +1,4 @@
+import { Router, provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import {
   HttpTestingController,
@@ -72,6 +73,7 @@ describe('JobDetails', () => {
     adjustCount.mockReset();
     TestBed.configureTestingModule({
       providers: [
+        provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: StatusService, useValue: { status: status.asReadonly(), refresh, adjustCount } },
@@ -94,8 +96,8 @@ describe('JobDetails', () => {
   }
 
   /** Selects the job from the list and returns its open request, still unanswered. */
-  function select(job: JobSummary = summary()): TestRequest {
-    TestBed.inject(SelectedJob).select(job);
+  async function select(job: JobSummary = summary()): Promise<TestRequest> {
+    await TestBed.inject(SelectedJob).select(job);
     // whenStable() would wait for the open request, which is only answered later.
     TestBed.tick();
     return http.expectOne(`/api/jobs/${job.id}/open`);
@@ -103,7 +105,7 @@ describe('JobDetails', () => {
 
   /** Selects the job and answers its open request. */
   async function open(response: JobDetail | null): Promise<void> {
-    const request = select(summary(response ? { ...response } : {}));
+    const request = await select(summary(response ? { ...response } : {}));
     if (response) {
       request.flush(response);
     } else {
@@ -111,6 +113,41 @@ describe('JobDetails', () => {
     }
     await fixture.whenStable();
   }
+
+  describe('selected by the URL', () => {
+    async function navigate(url: string): Promise<void> {
+      await TestBed.inject(Router).navigateByUrl(url);
+      TestBed.tick();
+    }
+
+    it('fetches a job that is not in the list by its id', async () => {
+      await navigate('/?view=NEW&job=412');
+
+      http.expectOne('/api/jobs/412/open').flush(detail({ id: 412, title: 'Data Engineer' }));
+      await fixture.whenStable();
+
+      expect(element.querySelector('h2')?.textContent).toBe('Data Engineer');
+      expect(refresh).toHaveBeenCalled();
+    });
+
+    it('leaves nothing selected for an unknown id', async () => {
+      await navigate('/?job=999');
+
+      http.expectOne('/api/jobs/999/open').flush(null, { status: 404, statusText: 'Not Found' });
+      await fixture.whenStable();
+
+      expect(element.querySelector('h2')).toBeNull();
+      expect(element.textContent).toContain('Wähle einen Job aus der Liste.');
+    });
+
+    it('puts a job selected in the list into the URL, keeping the view', async () => {
+      await navigate('/?view=HEARTED');
+
+      (await select(summary({ id: 7 }))).flush(detail({ id: 7 }));
+
+      expect(TestBed.inject(Router).url).toBe('/?view=HEARTED&job=7');
+    });
+  });
 
   it('asks for a selection while no job is selected', () => {
     expect(element.textContent).toContain('Wähle einen Job aus der Liste.');
@@ -181,7 +218,7 @@ describe('JobDetails', () => {
   });
 
   it("shows the list's data and a loading note while the job opens", async () => {
-    const request = select(summary({ title: 'Data Engineer', isTemporaryAgencyWork: true }));
+    const request = await select(summary({ title: 'Data Engineer', isTemporaryAgencyWork: true }));
     TestBed.tick();
 
     expect(element.querySelector('h2')?.textContent).toBe('Data Engineer');

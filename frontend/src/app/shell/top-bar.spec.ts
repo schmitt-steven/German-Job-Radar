@@ -22,6 +22,11 @@ function run(overrides: Partial<Run> = {}): Run {
     failedSourceCount: 0,
     checkedJobCount: 0,
     sourceResults: [],
+    goneJobCount: 0,
+    searchTerms: null,
+    locationPlz: null,
+    locationName: null,
+    searchRadius: null,
     ...overrides,
   };
 }

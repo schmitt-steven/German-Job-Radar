@@ -416,8 +416,11 @@ export class JobDetails {
   /** Opening marks the job seen and loads its description, so every selection opens it. */
   protected readonly job = rxResource({
     params: () => this.selectedJob.id() ?? undefined,
-    // The id comes from the summary, so the summary is set whenever this runs.
-    stream: () => this.changes.open(this.selectedJob.summary()!),
+    // A job opened by a link has no summary from the list, it is fetched by id.
+    stream: ({ params: id }) => {
+      const summary = this.selectedJob.summary();
+      return summary ? this.changes.open(summary) : this.changes.openById(id);
+    },
   });
 
   /** The opened job, once it is here. */

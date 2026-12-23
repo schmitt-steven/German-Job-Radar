@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { NavigationEnd, Params, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { Icon } from '../icons/icon';
 import { injectJobView, jobViewParams } from '../jobs/job-view';
+import { SelectedJob } from '../jobs/selected-job';
 import { RecentRuns } from '../runs/recent-runs';
 import { StatusService } from '../status/status-service';
 import { JobView } from '../status/status-types';
@@ -15,7 +16,7 @@ interface ViewLink {
   isNested?: boolean;
 }
 
-// "Von KI aussortiert" joins with triage in milestone 4.
+// "Von KI aussortiert" joins with triage in milestone 5.
 const VIEW_LINKS: ViewLink[] = [
   { view: 'ALL', label: 'Alle' },
   { view: 'UNSEEN', label: 'Ungesehen' },
@@ -76,7 +77,7 @@ const VIEW_LINKS: ViewLink[] = [
   `,
   styles: `
     :host {
-      flex: 1 1 236px;
+      flex: 1 1 var(--sidebar-width);
       display: flex;
       flex-direction: column;
       gap: var(--space-7);
@@ -215,6 +216,7 @@ const VIEW_LINKS: ViewLink[] = [
 export class Sidebar {
   private readonly statusService = inject(StatusService);
   private readonly router = inject(Router);
+  private readonly selectedJob = inject(SelectedJob);
 
   readonly viewLinks = VIEW_LINKS;
   readonly counts = computed(() => this.statusService.status()?.counts ?? null);
@@ -229,8 +231,9 @@ export class Sidebar {
   /** Null away from the jobs page, so no view is marked in the settings. */
   readonly currentView = computed(() => (this.isJobsPage() ? this.jobView() : null));
 
-  params(view: JobView): Record<string, string> | null {
-    return jobViewParams(view);
+  /** The view's params with the selected job, which stays when the view changes. */
+  params(view: JobView): Params {
+    return this.selectedJob.viewParams(jobViewParams(view));
   }
 
   /** The jobs page is the root, every other page has a path. */

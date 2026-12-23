@@ -101,6 +101,14 @@ describe('Sidebar', () => {
     ]);
   });
 
+  it('keeps the selected job when the view changes', async () => {
+    const element = await renderAt('/?view=NEW&job=412');
+
+    const hrefs = [...element.querySelectorAll('nav a')].map((link) => link.getAttribute('href'));
+    expect(hrefs[0]).toBe('/?job=412');
+    expect(hrefs[1]).toBe('/?view=UNSEEN&job=412');
+  });
+
   it('marks the tile current for the new view', async () => {
     const element = await renderAt('/?view=NEW');
 

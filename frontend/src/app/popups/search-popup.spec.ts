@@ -16,6 +16,11 @@ function run(id: number, overallStatus: RunStatus, overrides: Partial<Run> = {})
     failedSourceCount: 0,
     checkedJobCount: 0,
     sourceResults: [],
+    goneJobCount: 0,
+    searchTerms: null,
+    locationPlz: null,
+    locationName: null,
+    searchRadius: null,
     ...overrides,
   };
 }
@@ -72,7 +77,11 @@ describe('searchPopup', () => {
   it('shows a run that no poll saw running', () => {
     const before = status(run(4, 'SUCCESS'));
 
-    expect(searchPopup(before, status(run(5, 'FAILED')))?.headline).toBe('Suche fehlgeschlagen');
+    expect(searchPopup(before, status(run(5, 'FAILED')))).toEqual({
+      headline: 'Suche fehlgeschlagen',
+      detail: null,
+      action: { label: 'Details', route: ['/runs', '5'], queryParams: null },
+    });
   });
 
   it('shows the initial search with a button to all jobs', () => {
