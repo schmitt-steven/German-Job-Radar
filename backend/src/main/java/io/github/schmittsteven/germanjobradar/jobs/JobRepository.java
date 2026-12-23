@@ -221,6 +221,37 @@ public class JobRepository {
         return new PageImpl<>(summaries, pageable, total);
     }
 
+    /** The jobs among those of the given postings that have no online posting left. */
+    public List<Long> findOfflineJobIdsOfPostings(Collection<Long> postingIds) {
+        if (postingIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                SELECT job_id FROM job_posting
+                WHERE job_id IN (SELECT job_id FROM job_posting WHERE id IN (:postingIds))
+                GROUP BY job_id
+                HAVING COUNT(*) FILTER (WHERE gone_at IS NULL) = 0
+                ORDER BY job_id""")
+                .param("postingIds", postingIds)
+                .query(Long.class)
+                .list();
+    }
+
+    /** The title and company of these jobs' main postings, ordered like the job list's date sort. */
+    public List<JobTitle> findTitles(Collection<Long> jobIds) {
+        if (jobIds.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("jobIds", jobIds);
+        return jdbc.sql("SELECT job.id, main_posting.title, main_posting.company FROM job JOIN job_posting main_posting"
+                + " ON main_posting.id = " + MAIN_POSTING_ID
+                + " WHERE job.id IN (:jobIds) ORDER BY " + orderBy(JobSorting.DATE, null, params))
+                .params(params)
+                .query((rs, rowNum) -> new JobTitle(rs.getLong("id"), rs.getString("title"), rs.getString("company")))
+                .list();
+    }
+
     /** The title and description of every job's main posting, for the relevance. */
     public List<MainPostingText> findMainPostingTexts() {
         return jdbc.sql(MAIN_POSTING_TEXTS).query((rs, rowNum) -> mapMainPostingText(rs)).list();
@@ -264,8 +295,7 @@ public class JobRepository {
     }
 
     /**
-     * The saved postings of this source with one of the given external IDs, by
-     * external ID.
+     * The saved postings of this source with one of the given external IDs, by external ID.
      */
     public Map<String, JobPosting> findPostings(SourceConfig sourceConfig, Collection<String> externalIds) {
         if (externalIds.isEmpty()) {
@@ -350,7 +380,7 @@ public class JobRepository {
             case NEW -> "reaction <> 'EXCLUDED' AND is_online AND is_new";
             case UNSEEN -> "reaction <> 'EXCLUDED' AND is_online AND opened_at IS NULL";
             case HEARTED -> "reaction = 'HEARTED'";
-            case APPLIED -> "reaction <> 'EXCLUDED' AND status = 'APPLIED'";
+            case APPLIED -> "reaction <> 'EXCLUDED' AND status IN ('APPLIED', 'OFFERED', 'REJECTED')";
             case OFFERED -> "reaction <> 'EXCLUDED' AND status = 'OFFERED'";
             case REJECTED -> "reaction <> 'EXCLUDED' AND status = 'REJECTED'";
             case EXCLUDED -> "reaction = 'EXCLUDED'";

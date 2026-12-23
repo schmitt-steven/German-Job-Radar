@@ -8,7 +8,7 @@ import org.springframework.web.client.RestClientException;
 
 import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
 
-/** Opening a job. Queuing it for scoring follows in milestone 3. */
+/** Opening a job. Queuing it for scoring follows in milestone 4. */
 @Service
 public class JobOpener {
 
@@ -27,7 +27,7 @@ public class JobOpener {
         this.clock = clock;
     }
 
-    /** Marks the job seen and loads the main posting's description if it has none. Safe to call on every selection. */
+    /** Marks the job seen and loads the main posting's description if it has none. */
     public OpenedJob open(Job job) {
         // Saved before the description loads, so the counts drop right away even with a slow source.
         job.markOpened(clock.instant());

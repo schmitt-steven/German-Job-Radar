@@ -286,6 +286,33 @@ class JobRepositoryTest extends RepositoryTest {
     }
 
     @Test
+    void findTitlesOrdersByPublishedDateNewestFirst() {
+        Job older = new Job(NOW, publishedPosting("10000-30-S", "Älter", LocalDate.of(2026, 9, 1)));
+        Job newer = new Job(NOW, publishedPosting("10000-31-S", "Neuer", LocalDate.of(2026, 10, 1)));
+        Job other = new Job(NOW, posting("10000-32-S", "Andere"));
+        jobs.insert(older);
+        jobs.insert(newer);
+        jobs.insert(other);
+
+        assertThat(jobs.findTitles(List.of(older.getId(), newer.getId())))
+                .containsExactly(new JobTitle(newer.getId(), "Neuer", null), new JobTitle(older.getId(), "Älter", null));
+        assertThat(jobs.findTitles(List.of())).isEmpty();
+    }
+
+    @Test
+    void findOfflineJobIdsOfPostingsKeepsOnlyJobsWithoutAnOnlinePosting() {
+        Job gone = new Job(NOW, posting("10000-33-S", "A").withGoneAt(NOW));
+        Job partly = new Job(NOW, posting("10000-34-S", "B").withGoneAt(NOW));
+        jobs.insert(gone);
+        jobs.insert(partly);
+        jobs.addPosting(partly, posting("10000-35-S", "B"));
+
+        assertThat(jobs.findOfflineJobIdsOfPostings(List.of(
+                gone.getPostings().getFirst().id(), partly.getPostings().getFirst().id())))
+                .containsExactly(gone.getId());
+    }
+
+    @Test
     void countByViewFollowsTheRulesOfTheJobList() {
         Run initial = Run.start(NOW.minusSeconds(7200), true, 1);
         runs.insert(initial);
@@ -316,7 +343,7 @@ class JobRepositoryTest extends RepositoryTest {
                 entry(JobView.NEW, 2L),
                 entry(JobView.UNSEEN, 3L),
                 entry(JobView.HEARTED, 1L),
-                entry(JobView.APPLIED, 2L),
+                entry(JobView.APPLIED, 4L),
                 entry(JobView.OFFERED, 1L),
                 entry(JobView.REJECTED, 1L),
                 entry(JobView.EXCLUDED, 1L),
@@ -353,6 +380,7 @@ class JobRepositoryTest extends RepositoryTest {
         insertJob("hearted", recent, null, Reaction.HEARTED, JobStatus.NOT_APPLIED, false);
         insertJob("applied", old, NOW, Reaction.NONE, JobStatus.APPLIED, false);
         insertJob("offered", old, NOW, Reaction.NONE, JobStatus.OFFERED, false);
+        insertJob("rejected", old, NOW, Reaction.NONE, JobStatus.REJECTED, false);
         insertJob("excluded", recent, null, Reaction.EXCLUDED, JobStatus.APPLIED, false);
         insertJob("gone", old, null, Reaction.NONE, JobStatus.NOT_APPLIED, true);
 
@@ -362,6 +390,9 @@ class JobRepositoryTest extends RepositoryTest {
             }
         }
         assertThat(titles(filter(JobView.NEW))).containsExactlyInAnyOrder("new", "hearted");
+        assertThat(titles(filter(JobView.APPLIED))).containsExactlyInAnyOrder("applied", "offered", "rejected");
+        assertThat(titles(filter(JobView.OFFERED))).containsExactly("offered");
+        assertThat(titles(filter(JobView.REJECTED))).containsExactly("rejected");
         assertThat(titles(filter(JobView.OFFLINE))).containsExactly("gone");
         assertThat(findSummaries(filter(JobView.SORTED_OUT)).getTotalElements()).isZero();
     }
@@ -554,5 +585,10 @@ class JobRepositoryTest extends RepositoryTest {
     private JobPosting posting(String externalId, String title) {
         return new JobPosting(null, arbeitsagentur, externalId, "https://example.test/" + externalId, title, null, null,
                 null, null, false, NOW, null);
+    }
+
+    private JobPosting publishedPosting(String externalId, String title, LocalDate publishedAt) {
+        return new JobPosting(null, arbeitsagentur, externalId, "https://example.test/" + externalId, title, null, null,
+                null, publishedAt, false, NOW, null);
     }
 }

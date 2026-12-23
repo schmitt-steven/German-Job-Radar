@@ -24,6 +24,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import io.github.schmittsteven.germanjobradar.jobs.JobRepository;
+import io.github.schmittsteven.germanjobradar.jobs.JobTitle;
 import io.github.schmittsteven.germanjobradar.web.PagingConfig;
 
 @WebMvcTest(RunController.class)
@@ -43,6 +45,9 @@ class RunControllerTest {
 
     @MockitoBean
     private RunRepository runRepository;
+
+    @MockitoBean
+    private JobRepository jobRepository;
 
     @Test
     void startingARunAnswersAcceptedWithTheRunningRun() throws Exception {
@@ -107,6 +112,64 @@ class RunControllerTest {
                 .andExpect(jsonPath("$.content[1].overallStatus").value("SUCCESS"))
                 .andExpect(jsonPath("$.content[1].phase").doesNotExist())
                 .andExpect(jsonPath("$.content[1].newJobCount").value(3));
+    }
+
+    @Test
+    void oneRunHasItsCountsAndWhatItSearchedFor() throws Exception {
+        Run run = new Run(7L, STARTED_AT, STARTED_AT.plusSeconds(72), RunStatus.SUCCESS, 6, 3, false, 1,
+                new RunSearch(List.of("Software-Entwickler"), "50667", "Köln", 25), List.of());
+        when(runRepository.findById(7)).thenReturn(Optional.of(run));
+
+        mvc.perform(api(get("/api/runs/7")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(7))
+                .andExpect(jsonPath("$.newJobCount").value(6))
+                .andExpect(jsonPath("$.goneJobCount").value(3))
+                .andExpect(jsonPath("$.searchTerms[0]").value("Software-Entwickler"))
+                .andExpect(jsonPath("$.locationPlz").value("50667"))
+                .andExpect(jsonPath("$.locationName").value("Köln"))
+                .andExpect(jsonPath("$.searchRadius").value(25));
+    }
+
+    @Test
+    void aRunFromBeforeTheSearchWasStoredHasNoSearchFields() throws Exception {
+        when(runRepository.findById(7)).thenReturn(Optional.of(runningRun(7)));
+
+        mvc.perform(api(get("/api/runs/7")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.searchTerms").doesNotExist())
+                .andExpect(jsonPath("$.locationPlz").doesNotExist())
+                .andExpect(jsonPath("$.searchRadius").doesNotExist());
+    }
+
+    @Test
+    void anUnknownRunIsNotFound() throws Exception {
+        when(runRepository.findById(9)).thenReturn(Optional.empty());
+
+        mvc.perform(api(get("/api/runs/9")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(api(get("/api/runs/9/jobs")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void theJobsOfARunComeInThreeLists() throws Exception {
+        when(runRepository.findById(7)).thenReturn(Optional.of(runningRun(7)));
+        when(runRepository.findRunJobIds(7, RunJobOutcome.NEW)).thenReturn(List.of(412L));
+        when(runRepository.findRunJobIds(7, RunJobOutcome.SORTED_OUT)).thenReturn(List.of());
+        when(runRepository.findRunJobIds(7, RunJobOutcome.GONE)).thenReturn(List.of(97L));
+        when(jobRepository.findTitles(List.of(412L))).thenReturn(List.of(new JobTitle(412, "Java-Entwickler (m/w/d)", "Beispiel AG")));
+        when(jobRepository.findTitles(List.of())).thenReturn(List.of());
+        when(jobRepository.findTitles(List.of(97L))).thenReturn(List.of(new JobTitle(97, "Java-Entwickler Versicherung", null)));
+
+        mvc.perform(api(get("/api/runs/7/jobs")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.newJobs[0].jobId").value(412))
+                .andExpect(jsonPath("$.newJobs[0].title").value("Java-Entwickler (m/w/d)"))
+                .andExpect(jsonPath("$.newJobs[0].company").value("Beispiel AG"))
+                .andExpect(jsonPath("$.sortedOutJobs").isEmpty())
+                .andExpect(jsonPath("$.goneJobs[0].jobId").value(97));
     }
 
     @Test

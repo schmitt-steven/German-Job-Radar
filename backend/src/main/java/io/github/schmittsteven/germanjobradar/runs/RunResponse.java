@@ -16,8 +16,13 @@ public record RunResponse(
     @Nullable RunPhase phase,
     @Nullable Integer remainingCount,
     int newJobCount,
+    int goneJobCount,
     boolean isInitialSearch,
     int sourceCount,
+    @Nullable List<String> searchTerms,
+    @Nullable String locationPlz,
+    @Nullable String locationName,
+    @Nullable Integer searchRadius,
     int finishedSourceCount,
     int failedSourceCount,
     int checkedJobCount,
@@ -28,18 +33,20 @@ public record RunResponse(
         List<SourceResultResponse> sourceResults = run.getSourceResults().stream()
                 .map(SourceResultResponse::from)
                 .toList();
-        if (progress != null) {
-            return new RunResponse(
-                    Objects.requireNonNull(run.getId()), run.getStartedAt(), run.getFinishedAt(), run.getOverallStatus(),
-                    progress.phase(), progress.remainingCount(), run.getNewJobCount(), run.isInitialSearch(),
-                    run.getSourceCount(), progress.finishedSourceCount(), progress.failedSourceCount(),
-                    progress.checkedJobCount(), sourceResults);
-        }
+        RunSearch search = run.getSearch();
         return new RunResponse(
                 Objects.requireNonNull(run.getId()), run.getStartedAt(), run.getFinishedAt(), run.getOverallStatus(),
-                null, null, run.getNewJobCount(), run.isInitialSearch(),
-                run.getSourceCount(), run.getFinishedSourceCount(), run.getFailedSourceCount(),
-                run.getCheckedJobCount(), sourceResults);
+                progress == null ? null : progress.phase(),
+                progress == null ? null : progress.remainingCount(),
+                run.getNewJobCount(), run.getGoneJobCount(), run.isInitialSearch(), run.getSourceCount(),
+                search == null ? null : search.searchTerms(),
+                search == null ? null : search.locationPlz(),
+                search == null ? null : search.locationName(),
+                search == null ? null : search.searchRadius(),
+                progress == null ? run.getFinishedSourceCount() : progress.finishedSourceCount(),
+                progress == null ? run.getFailedSourceCount() : progress.failedSourceCount(),
+                progress == null ? run.getCheckedJobCount() : progress.checkedJobCount(),
+                sourceResults);
     }
 
     public record SourceResultResponse(

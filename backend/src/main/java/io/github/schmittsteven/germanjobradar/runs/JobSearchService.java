@@ -110,7 +110,12 @@ public class JobSearchService {
             throw new SearchBlockedException(reason);
         });
 
-        Run run = Run.start(Instant.now(), jobs.isEmpty(), sources.size());
+        RunSearch search = new RunSearch(
+                profile.getSearchTerms(),
+                Objects.requireNonNull(profile.getLocationPlz()),
+                Objects.requireNonNull(profile.getLocationName()),
+                Objects.requireNonNull(profile.getSearchRadius()));
+        Run run = Run.start(Instant.now(), jobs.isEmpty(), sources.size(), search);
         runs.insert(run);
         Run startedSnapshot = runs.findById(Objects.requireNonNull(run.getId())).orElseThrow();
         SearchCriteria criteria = new SearchCriteria(
@@ -254,7 +259,6 @@ public class JobSearchService {
         } catch (RunCanceledException e) {
             throw e;
         } catch (RuntimeException e) {
-            // An interrupt from cancel() can surface as any exception.
             activeRun.throwIfCanceled();
             log.warn("Source {} failed", config.getType(), e);
             String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -262,7 +266,7 @@ public class JobSearchService {
         }
     }
 
-    // For sources that can't prove a posting is gone: ask the source about the ones the search no longer returns.
+    // For a source that can't prove a posting is gone: ask for the ones the search no longer returns.
     private List<JobPosting> lookUpDuePostings(ActiveRun activeRun, JobSource source, SourceConfig config, List<JobPosting> found) {
         Set<String> foundIds = new HashSet<>();
         found.forEach(posting -> foundIds.add(posting.externalId()));
@@ -287,7 +291,7 @@ public class JobSearchService {
         return lookedUp;
     }
 
-    // Only reads the database. There is no Deduplicator yet, so every unknown posting is a new job.
+    // Only reads the database.
     private Matches match(List<SourceFetch> fetches) {
         List<JobPosting> updated = new ArrayList<>();
         List<JobPosting> outdated = new ArrayList<>();
@@ -313,8 +317,7 @@ public class JobSearchService {
         return new Matches(updated, outdated, added);
     }
 
-    // Loads the missing descriptions of the new postings, then the outdated ones, each newest first,
-    // so a stopped source leaves the oldest without one.
+    // Loads the missing descriptions of new postings, then the outdated ones, each newest first
     private Descriptions loadDescriptions(ActiveRun activeRun, Matches matches) {
         Map<PostingKey, JobPosting> newPostingsByKey = new LinkedHashMap<>(matches.newPostingsByKey());
         Map<PostingKey, JobPosting> reloadedByKey = new HashMap<>();
@@ -351,7 +354,7 @@ public class JobSearchService {
         return newPostings.stream().map(posting -> new Job(foundAt, posting)).toList();
     }
 
-    // Writes everything in one transaction and finishes the run. A cancel that arrives after beginSaving is ignored.
+    // Writes everything in one transaction and finishes the run. Cancel after beginSaving is ignored
     private void save(ActiveRun activeRun, SearchCriteria criteria, List<SourceFetch> fetches, List<JobPosting> updatedPostings,
             List<Job> newJobs) {
         beginSaving(activeRun);
@@ -369,9 +372,22 @@ public class JobSearchService {
             updateRelevance(updatedPostings, newJobs);
             fetches.stream().map(SourceFetch::center).filter(Objects::nonNull).findFirst()
                     .ifPresent(center -> userProfileRepository.saveLocationCoordinates(criteria.plz(), center));
-            activeRun.run.finish(Instant.now(), status, newJobs.size(), results);
+            long runId = Objects.requireNonNull(activeRun.run.getId());
+            runs.insertRunJobs(runId, RunJobOutcome.NEW, newJobs.stream().map(Job::getId).toList());
+            List<Long> goneJobIds = jobs.findOfflineJobIdsOfPostings(goneNowPostingIds(fetches));
+            runs.insertRunJobs(runId, RunJobOutcome.GONE, goneJobIds);
+            activeRun.run.finish(Instant.now(), status, newJobs.size(), goneJobIds.size(), results);
             runs.finish(activeRun.run);
         });
+    }
+
+    // The postings the lookups found to be gone.
+    private static List<Long> goneNowPostingIds(List<SourceFetch> fetches) {
+        return fetches.stream()
+                .flatMap(fetch -> fetch.lookedUpPostings().stream())
+                .filter(posting -> posting.goneAt() != null)
+                .map(JobPosting::id)
+                .toList();
     }
 
     // New jobs and updated ones, since a refreshed posting can change the title or become the main one.

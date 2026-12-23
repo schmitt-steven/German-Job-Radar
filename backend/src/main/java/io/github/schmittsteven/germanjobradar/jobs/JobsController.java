@@ -34,7 +34,7 @@ public class JobsController {
         this.userProfileRepository = userProfileRepository;
     }
 
-    // Page and size come from Pageable (defaults 0 and 50). No fitLevel until milestone 3.
+    // Page and size come from Pageable (defaults 0 and 50)
     @GetMapping("/api/jobs")
     public Page<JobSummaryResponse> getJobs(
         @RequestParam(defaultValue = "ALL") JobView view,
@@ -78,7 +78,6 @@ public class JobsController {
         return JobSummaryResponse.from(job, jobRepository.isNew(id), origin());
     }
 
-    // Milestone 2.
     @DeleteMapping("/api/jobs")
     public void deleteAllJobs() {
         throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED);

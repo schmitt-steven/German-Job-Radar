@@ -52,6 +52,25 @@ class RunRepositoryTest extends RepositoryTest {
     }
 
     @Test
+    void insertSavesWhatTheRunSearchesFor() {
+        Run run = Run.start(NOW, false, 1, new RunSearch(List.of("Java", "Kotlin"), "50667", "Köln", 25));
+
+        runs.insert(run);
+
+        assertThat(runs.findById(run.getId()).orElseThrow().getSearch())
+                .isEqualTo(new RunSearch(List.of("Java", "Kotlin"), "50667", "Köln", 25));
+    }
+
+    @Test
+    void aRunWithoutSearchLoadsWithoutOne() {
+        Run run = Run.start(NOW, false, 1);
+
+        runs.insert(run);
+
+        assertThat(runs.findById(run.getId()).orElseThrow().getSearch()).isNull();
+    }
+
+    @Test
     void finishSavesTheEndStateAndTheSourceResults() {
         Run run = Run.start(NOW, false, 1);
         runs.insert(run);

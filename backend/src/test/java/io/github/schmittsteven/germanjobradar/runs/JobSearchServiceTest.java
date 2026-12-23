@@ -393,6 +393,65 @@ class JobSearchServiceTest extends RepositoryTest {
     }
 
     @Test
+    void recordsTheNewJobsOfTheRun() {
+        source.found = List.of(posting("a", LocalDate.of(2026, 10, 1)), posting("b", LocalDate.of(2026, 10, 2)));
+
+        Run run = service.start();
+
+        long a = jobs.findByPosting(arbeitsagentur, "a").orElseThrow().getId();
+        long b = jobs.findByPosting(arbeitsagentur, "b").orElseThrow().getId();
+        assertThat(runs.findRunJobIds(run.getId(), RunJobOutcome.NEW)).containsExactlyInAnyOrder(a, b);
+        assertThat(runs.findRunJobIds(run.getId(), RunJobOutcome.GONE)).isEmpty();
+        assertThat(runs.findById(run.getId()).orElseThrow().getGoneJobCount()).isZero();
+    }
+
+    @Test
+    void recordsAJobAsGoneWhenTheRunFindsItsLastOnlinePostingGone() {
+        Job gone = saveJob(savedPosting("a").withLastSeenAt(daysAgo(8)));
+        Job stillOnline = saveJob(savedPosting("b").withLastSeenAt(daysAgo(8)));
+        jobs.addPosting(stillOnline, savedPosting("c"));
+        source.online.put("a", false);
+        source.online.put("b", false);
+
+        Run run = service.start();
+
+        assertThat(runs.findRunJobIds(run.getId(), RunJobOutcome.GONE)).containsExactly(gone.getId());
+        assertThat(runs.findRunJobIds(run.getId(), RunJobOutcome.NEW)).isEmpty();
+        assertThat(runs.findById(run.getId()).orElseThrow().getGoneJobCount()).isEqualTo(1);
+    }
+
+    @Test
+    void storesWhatTheRunSearchedFor() {
+        Run started = service.start();
+
+        Run run = runs.findById(started.getId()).orElseThrow();
+        assertThat(run.getSearch()).isEqualTo(new RunSearch(List.of("Java"), "50667", "Köln", 50));
+    }
+
+    @Test
+    void aCanceledRunRecordsNoJobs() throws Exception {
+        saveJob(savedPosting("a").withLastSeenAt(daysAgo(8)));
+        source.online.put("a", false);
+        source.found = List.of(posting("b", null));
+        source.blockSearch = new CountDownLatch(1);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            service = newService(executor);
+            Run run = service.start();
+            source.searchStarted.await(5, TimeUnit.SECONDS);
+
+            service.cancel(run.getId());
+            source.blockSearch.countDown();
+            executor.shutdown();
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM run_job").query(Long.class).single()).isZero();
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void refreshesTheLastSeenOfAPostingThatIsStillOnline() {
         saveJob(savedPosting("a").withLastSeenAt(daysAgo(8)));
         source.online.put("a", true);
