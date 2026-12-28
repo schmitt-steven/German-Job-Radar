@@ -15,7 +15,37 @@ export interface JobSummary {
   isSeen: boolean;
   isOnline: boolean;
   isTemporaryAgencyWork: boolean;
+  /** All facts of the main posting in display order. */
+  facts: JobFact[];
 }
+
+/** Something the posting says about the job, see docs/api.md. */
+export type JobFact = {
+  /** True if it clearly conflicts with the current profile. */
+  isConflict: boolean;
+  /** The sentence it was found in, null if it comes from a field of the source. */
+  evidence: string | null;
+} & (
+  | {
+      type: 'WORKING_TIME';
+      value: 'FULL_TIME' | 'PART_TIME' | 'MINI_JOB' | 'SHIFT_WORK';
+      amount: null;
+      amountTo: null;
+    }
+  | { type: 'BEGINNER_FRIENDLY'; value: null; amount: null; amountTo: null }
+  /** `amount` is the minimum years, if stated. */
+  | { type: 'EXPERIENCE'; value: ExperienceNeeded; amount: number | null; amountTo: null }
+  /** In €, `amountTo` is null for a fixed salary. */
+  | { type: 'SALARY'; value: SalaryPeriod; amount: number; amountTo: number | null }
+  | { type: 'HOME_OFFICE'; value: 'POSSIBLE' | 'FULL'; amount: null; amountTo: null }
+  /** `amount` is the months of a fixed term, if stated. */
+  | { type: 'CONTRACT'; value: 'FIXED_TERM' | 'PERMANENT'; amount: number | null; amountTo: null }
+);
+
+export type ExperienceNeeded =
+  'FIRST_EXPERIENCE' | 'SOME_EXPERIENCE' | 'SEVERAL_YEARS' | 'MANY_YEARS';
+
+export type SalaryPeriod = 'YEAR' | 'MONTH' | 'HOUR';
 
 export interface JobPosting {
   id: number;

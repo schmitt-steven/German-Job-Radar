@@ -20,6 +20,7 @@ function job(overrides: Partial<JobSummary> = {}): JobSummary {
     isSeen: false,
     isOnline: true,
     isTemporaryAgencyWork: false,
+    facts: [],
     ...overrides,
   };
 }

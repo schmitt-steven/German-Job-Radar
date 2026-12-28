@@ -17,6 +17,7 @@ function job(overrides: Partial<JobSummary> = {}): JobSummary {
     isSeen: false,
     isOnline: true,
     isTemporaryAgencyWork: false,
+    facts: [],
     ...overrides,
   };
 }
@@ -40,18 +41,45 @@ describe('JobCard', () => {
       .join(' ');
   }
 
-  it('shows title, company, location and source', async () => {
-    expect(text(await render(job()))).toBe('Java-Entwickler Acme GmbH Köln Arbeitsagentur');
+  it('shows title, company and location', async () => {
+    expect(text(await render(job()))).toBe('Java-Entwickler Acme GmbH Köln');
+  });
+
+  it('shows the facts in one line and leaves it out without any', async () => {
+    const element = await render(
+      job({
+        facts: [
+          {
+            type: 'EXPERIENCE',
+            value: 'SEVERAL_YEARS',
+            amount: null,
+            amountTo: null,
+            isConflict: true,
+            evidence: 'Mehrjährige Berufserfahrung',
+          },
+          {
+            type: 'HOME_OFFICE',
+            value: 'POSSIBLE',
+            amount: null,
+            amountTo: null,
+            isConflict: false,
+            evidence: null,
+          },
+        ],
+      }),
+    );
+
+    const conflicts = element.querySelectorAll('.conflict');
+    expect(conflicts.length).toBe(1);
+    expect(conflicts[0].getAttribute('title')).toBe('Verlangt mehrjährige Erfahrung');
+    expect(text(element)).toContain(
+      'Mehrjährige Erfahrung (Verlangt mehrjährige Erfahrung) Homeoffice möglich',
+    );
+    expect((await render(job())).querySelector('.facts')).toBeNull();
   });
 
   it('adds the distance to the location once it is known', async () => {
     expect(text(await render(job({ distanceKm: 12 })))).toContain('Köln (12 km)');
-  });
-
-  it('counts further sources as "+n"', async () => {
-    const element = await render(job({ sources: ['ARBEITSAGENTUR', 'ARBEITSAGENTUR'] }));
-
-    expect(text(element)).toContain('Arbeitsagentur +1');
   });
 
   it('shows the date without the year for this year', async () => {
@@ -93,6 +121,15 @@ describe('JobCard', () => {
     );
 
     expect(badge?.title).toMatch(/^Arbeitnehmerüberlassung: .*Zeitarbeitsfirma/);
+  });
+
+  it('shows the reaction as the pressed button', async () => {
+    const pressed = (element: HTMLElement) =>
+      [...element.querySelectorAll('[aria-pressed="true"]')].map((button) => button.getAttribute('title'));
+
+    expect(pressed(await render(job()))).toEqual([]);
+    expect(pressed(await render(job({ reaction: 'HEARTED' })))).toEqual(['Merken']);
+    expect(pressed(await render(job({ reaction: 'EXCLUDED' })))).toEqual(['Ausschließen']);
   });
 
   it('dims excluded jobs', async () => {

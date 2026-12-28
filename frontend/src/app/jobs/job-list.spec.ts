@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import { Page } from '../page';
+import { ProfileService } from '../settings/profile-service';
 import { StatusService } from '../status/status-service';
 import { Run, Status } from '../status/status-types';
 import { JobChanges } from './job-changes';
@@ -28,6 +29,7 @@ function job(id: number, title: string): JobSummary {
     isSeen: false,
     isOnline: true,
     isTemporaryAgencyWork: false,
+    facts: [],
   };
 }
 
@@ -76,9 +78,12 @@ describe('JobList', () => {
   // Stands in for the backend, each test sets what it answers.
   const getJobs = vi.fn<(filter: JobFilter, page: number) => Observable<Page<JobSummary>>>();
   const updateJob = vi.fn<(id: number, update: JobUpdate) => Observable<JobSummary>>();
+  const getProfile = vi.fn<() => Observable<{ yearsExperience: number | null }>>();
   const status = signal<Status | null>(null);
 
   beforeEach(() => {
+    getProfile.mockReset();
+    getProfile.mockReturnValue(of({ yearsExperience: 1 }));
     getJobs.mockReset();
     getJobs.mockReturnValue(of(page([])));
     status.set(null);
@@ -86,6 +91,7 @@ describe('JobList', () => {
       imports: [JobList],
       providers: [
         provideRouter([{ path: '**', component: EmptyPage }]),
+        { provide: ProfileService, useValue: { getProfile: () => getProfile() } },
         { provide: StatusService, useValue: { refresh: vi.fn(), status } },
         {
           provide: JobService,
@@ -115,6 +121,27 @@ describe('JobList', () => {
 
     expect(element.querySelector('h1')?.textContent).toBe('Gemerkt');
     expect(getJobs).toHaveBeenCalledWith(expect.objectContaining({ view: 'HEARTED' }), 0);
+  });
+
+  it('words a conflict with the years of the profile, and without them if it fails to load', async () => {
+    const conflicting = job(1, 'Java-Entwickler');
+    conflicting.facts = [
+      {
+        type: 'EXPERIENCE',
+        value: 'SEVERAL_YEARS',
+        amount: 5,
+        amountTo: null,
+        isConflict: true,
+        evidence: null,
+      },
+    ];
+    getJobs.mockReturnValue(of(page([conflicting])));
+    const reason = (element: HTMLElement) => element.querySelector('.conflict')?.getAttribute('title');
+
+    expect(reason(await renderAt('/'))).toBe('Verlangt 5+ Jahre, du hast 1');
+
+    getProfile.mockReturnValue(throwError(() => new Error('offline')));
+    expect(reason(await renderAt('/'))).toBe('Verlangt 5+ Jahre');
   });
 
   it('loads by relevance first, and by date once switched', async () => {
@@ -154,6 +181,33 @@ describe('JobList', () => {
     expect(first.classList).toContain('dimmed');
     expect(second.classList).not.toContain('dimmed');
     expect(getJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves a reaction from the card without opening the job', async () => {
+    getJobs.mockReturnValue(of(page([job(1, 'Java-Entwickler')])));
+    updateJob.mockReturnValue(of({ ...job(1, 'Java-Entwickler'), reaction: 'HEARTED' }));
+    const element = await renderAt('/');
+
+    const heart = element.querySelector<HTMLButtonElement>('button[title="Merken"]')!;
+    heart.click();
+    await fixture.whenStable();
+
+    expect(updateJob).toHaveBeenCalledWith(1, { reaction: 'HEARTED' });
+    expect(heart.getAttribute('aria-pressed')).toBe('true');
+    expect(TestBed.inject(Router).url).toBe('/');
+  });
+
+  it('says so on the card when saving its reaction fails', async () => {
+    getJobs.mockReturnValue(of(page([job(1, 'Java-Entwickler'), job(2, 'Data Engineer')])));
+    updateJob.mockReturnValue(throwError(() => new Error('backend down')));
+    const element = await renderAt('/');
+
+    element.querySelector<HTMLButtonElement>('button[title="Ausschließen"]')!.click();
+    await fixture.whenStable();
+
+    const [first, second] = element.querySelectorAll('li');
+    expect(first.querySelector('[role="alert"]')?.textContent).toContain('Speichern fehlgeschlagen');
+    expect(second.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('keeps the previous jobs while the next view loads', async () => {

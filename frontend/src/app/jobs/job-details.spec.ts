@@ -46,6 +46,7 @@ function detail(overrides: Partial<JobDetail> = {}): JobDetail {
     isSeen: true,
     isOnline: true,
     isTemporaryAgencyWork: false,
+    facts: [],
     descriptionError: null,
     postings: [posting()],
     ...overrides,

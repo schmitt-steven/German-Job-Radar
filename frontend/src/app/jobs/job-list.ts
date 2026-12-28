@@ -16,8 +16,9 @@ import {
   toObservable,
   toSignal,
 } from '@angular/core/rxjs-interop';
-import { debounce, filter, map, of, pairwise, timer } from 'rxjs';
+import { catchError, debounce, filter, map, of, pairwise, timer } from 'rxjs';
 import { finishedRun } from '../status/finished-run';
+import { ProfileService } from '../settings/profile-service';
 import { StatusService } from '../status/status-service';
 import { JobView } from '../status/status-types';
 import { EmptyState } from './empty-state';
@@ -85,7 +86,10 @@ const TITLES: Record<JobView, string> = {
               [job]="job"
               [isOfflineBadgeShown]="isOfflineBadgeShown()"
               [isSelected]="job.id === selectedJob.id()"
+              [yearsExperience]="yearsExperience()"
+              [hasSaveFailed]="job.id === changes.failedId() && job.id !== selectedJob.id()"
               (selected)="void selectedJob.select(job)"
+              (reactionToggled)="changes.toggleReaction(job, $event)"
             ></li>
           }
         </ul>
@@ -160,7 +164,18 @@ const TITLES: Record<JobView, string> = {
 export class JobList {
   private readonly jobService = inject(JobService);
   protected readonly selectedJob = inject(SelectedJob);
-  private readonly changes = inject(JobChanges);
+  protected readonly changes = inject(JobChanges);
+
+  /** Only words the reason of a conflict, so without it the list still works. */
+  protected readonly yearsExperience = toSignal(
+    inject(ProfileService)
+      .getProfile()
+      .pipe(
+        map((profile) => profile.yearsExperience),
+        catchError(() => of(null)),
+      ),
+    { initialValue: null },
+  );
 
   readonly currentView = injectJobView();
   readonly title = computed(() => TITLES[this.currentView()]);

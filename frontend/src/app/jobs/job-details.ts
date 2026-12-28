@@ -298,12 +298,17 @@ import { StatusStepper } from './status-stepper';
 
     .item {
       display: inline-flex;
-      align-items: center;
+      align-items: baseline;
       gap: var(--space-1-5);
     }
 
     .item app-icon {
       color: var(--text-muted);
+      /* Stands on the baseline like the letters. The nudge makes up for the empty edge inside the icons. */
+      position: relative;
+      top: var(--space-0-5);
+      /* Taller than the letters, this keeps it from stretching the line. */
+      margin-top: calc(-1 * var(--space-1));
     }
 
     .sources {
