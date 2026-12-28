@@ -8,10 +8,12 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -20,7 +22,13 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
+import io.github.schmittsteven.germanjobradar.jobs.ContractType;
+import io.github.schmittsteven.germanjobradar.jobs.JobKind;
 import io.github.schmittsteven.germanjobradar.jobs.JobPosting;
+import io.github.schmittsteven.germanjobradar.jobs.Salary;
+import io.github.schmittsteven.germanjobradar.jobs.SalaryPeriod;
+import io.github.schmittsteven.germanjobradar.jobs.SourceFacts;
+import io.github.schmittsteven.germanjobradar.jobs.WorkingTime;
 import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 import tools.jackson.databind.JsonNode;
 
@@ -36,6 +44,9 @@ public class ArbeitsagenturSource implements JobSource {
     private static final Duration MIN_PAUSE_BETWEEN_CALLS = Duration.ofMillis(500);
     private static final long MAX_JITTER_MILLIS = 150;
     private static final Duration BACKOFF_STEP = Duration.ofSeconds(5);
+
+    private static final List<String> PART_TIME_FIELDS = List.of("arbeitszeitTeilzeitVormittag",
+            "arbeitszeitTeilzeitNachmittag", "arbeitszeitTeilzeitAbend", "arbeitszeitTeilzeitFlexibel");
 
     private final RestClient client;
 
@@ -106,7 +117,8 @@ public class ArbeitsagenturSource implements JobSource {
         return posting.withDetails(
                 details.path("stellenangebotsBeschreibung").asString(null),
                 details.path("istArbeitnehmerUeberlassung").asBoolean(false),
-                toChangedAt(details));
+                toChangedAt(details))
+                .withSourceFacts(toSourceFacts(details));
     }
 
     @Override
@@ -158,7 +170,77 @@ public class ArbeitsagenturSource implements JobSource {
                 now,
                 null)
                 .withChangedAt(toChangedAt(row))
-                .withCoordinates(toPoint(firstLocation.path("breite"), firstLocation.path("laenge")));
+                .withCoordinates(toPoint(firstLocation.path("breite"), firstLocation.path("laenge")))
+                .withSourceFacts(toSourceFacts(row));
+    }
+
+    // Search rows and details name these fields alike. An unknown value counts as not stated.
+    private static SourceFacts toSourceFacts(JsonNode node) {
+        ContractType contractType = switch (node.path("vertragsdauer").asString("")) {
+            case "UNBEFRISTET" -> ContractType.PERMANENT;
+            case "BEFRISTET" -> ContractType.FIXED_TERM;
+            default -> null;
+        };
+        return new SourceFacts(
+                toJobKind(node),
+                toSalary(node),
+                contractType,
+                contractType == ContractType.FIXED_TERM ? toInteger(node.path("befristungInMonaten")) : null,
+                node.path("homeofficemoeglich").asBoolean(false),
+                toInteger(node.path("homeofficeprozent")),
+                toWorkingTimes(node),
+                node.path("quereinstiegGeeignet").asBoolean(false));
+    }
+
+    private static JobKind toJobKind(JsonNode node) {
+        return switch (node.path("stellenangebotsart").asString("")) {
+            case "ARBEIT" -> JobKind.NORMAL;
+            case "AUSBILDUNG" -> JobKind.APPRENTICESHIP;
+            case "PRAKTIKUM_TRAINEE" -> JobKind.INTERNSHIP_OR_TRAINEE;
+            case "SELBSTAENDIGKEIT" -> JobKind.SELF_EMPLOYED;
+            default -> null;
+        };
+    }
+
+    private static Salary toSalary(JsonNode node) {
+        SalaryPeriod period = switch (node.path("verguetungsangabe").asString("")) {
+            case "JAHRESGEHALT" -> SalaryPeriod.YEAR;
+            case "STUNDENLOHN" -> SalaryPeriod.HOUR;
+            case "AUSBILDUNGSVERGUETUNG_NACH_JAHREN" -> SalaryPeriod.MONTH;
+            default -> null;
+        };
+        if (period == null) {
+            return null;
+        }
+        // Training pay counts from its first year
+        JsonNode fixed = node.path(period == SalaryPeriod.MONTH ? "ausbildungsverguetungJahr1" : "festgehalt");
+        if (fixed.isNumber()) {
+            return new Salary(fixed.asDouble(), null, period);
+        }
+        JsonNode from = node.path("gehaltsspanneVon");
+        JsonNode to = node.path("gehaltsspanneBis");
+        return from.isNumber() && to.isNumber() ? new Salary(from.asDouble(), to.asDouble(), period) : null;
+    }
+
+    private static Set<WorkingTime> toWorkingTimes(JsonNode node) {
+        Set<WorkingTime> workingTimes = EnumSet.noneOf(WorkingTime.class);
+        if (node.path("arbeitszeitVollzeit").asBoolean(false)) {
+            workingTimes.add(WorkingTime.FULL_TIME);
+        }
+        if (PART_TIME_FIELDS.stream().anyMatch(field -> node.path(field).asBoolean(false))) {
+            workingTimes.add(WorkingTime.PART_TIME);
+        }
+        if (node.path("istGeringfuegigeBeschaeftigung").asBoolean(false)) {
+            workingTimes.add(WorkingTime.MINI_JOB);
+        }
+        if (node.path("arbeitszeitSchichtNachtWochenende").asBoolean(false)) {
+            workingTimes.add(WorkingTime.SHIFT_WORK);
+        }
+        return workingTimes;
+    }
+
+    private static Integer toInteger(JsonNode node) {
+        return node.isNumber() ? node.asInt() : null;
     }
 
     private static GeoPoint toPoint(JsonNode latitude, JsonNode longitude) {

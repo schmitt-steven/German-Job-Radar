@@ -25,6 +25,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.github.schmittsteven.germanjobradar.facts.JobKindTag;
+import io.github.schmittsteven.germanjobradar.facts.PostingFact;
+import io.github.schmittsteven.germanjobradar.facts.PostingFactRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
@@ -62,10 +65,12 @@ public class JobRepository {
 
     private final JdbcClient jdbc;
     private final SourceConfigRepository sourceConfigs;
+    private final PostingFactRepository postingFacts;
 
-    public JobRepository(JdbcClient jdbc, SourceConfigRepository sourceConfigs) {
+    public JobRepository(JdbcClient jdbc, SourceConfigRepository sourceConfigs, PostingFactRepository postingFacts) {
         this.jdbc = jdbc;
         this.sourceConfigs = sourceConfigs;
+        this.postingFacts = postingFacts;
     }
 
     /** Saves the job with its postings. */
@@ -117,9 +122,14 @@ public class JobRepository {
                 SET url = :url, title = :title, company = :company, location = :location, description = :description,
                     published_at = :publishedAt, is_temporary_agency_work = :isTemporaryAgencyWork,
                     last_seen_at = :lastSeenAt, gone_at = :goneAt, changed_at = :changedAt,
-                    latitude = :latitude, longitude = :longitude
+                    latitude = :latitude, longitude = :longitude,
+                    job_kind = :jobKind, salary_from = :salaryFrom, salary_to = :salaryTo, salary_period = :salaryPeriod,
+                    contract_type = :contractType, contract_months = :contractMonths,
+                    is_home_office_possible = :isHomeOfficePossible, home_office_percent = :homeOfficePercent,
+                    working_times = :workingTimes, is_career_changer_welcome = :isCareerChangerWelcome
                 WHERE id = :id""")
                 .params(coordinateParams(posting))
+                .params(sourceFactParams(posting.sourceFacts()))
                 .param("url", posting.url())
                 .param("title", posting.title())
                 .param("company", posting.company())
@@ -189,7 +199,8 @@ public class JobRepository {
     }
 
     /** One page of the job list. Nothing is sorted out before triage exists, so that view is empty. */
-    public Page<JobSummaryResponse> findSummaries(JobFilter filter, JobSorting sort, Pageable pageable, @Nullable GeoPoint origin) {
+    public Page<JobSummaryResponse> findSummaries(JobFilter filter, JobSorting sort, Pageable pageable, @Nullable GeoPoint origin,
+            @Nullable Integer yearsExperience) {
         Map<String, Object> params = new HashMap<>();
         String from = FROM_JOBS_WITH_MAIN_POSTING + " WHERE " + viewCondition(filter.view())
                 + filterConditions(filter, params);
@@ -200,8 +211,9 @@ public class JobRepository {
                 .single();
         params.put("limit", pageable.getPageSize());
         params.put("offset", pageable.getOffset());
-        List<JobSummaryResponse> summaries = jdbc.sql("WITH " + JOB_STATE + """
+        List<SummaryRow> rows = jdbc.sql("WITH " + JOB_STATE + """
                 SELECT job.id, job.opened_at, job.reaction, job.status, job.is_online, job.is_new,
+                       main_posting.id AS main_posting_id, main_posting.job_kind,
                        main_posting.title, main_posting.company, main_posting.location,
                        main_posting.latitude, main_posting.longitude, main_posting.published_at,
                        EXISTS (SELECT 1 FROM job_posting posting
@@ -216,9 +228,19 @@ public class JobRepository {
 
                 LIMIT :limit OFFSET :offset""")
                 .params(params)
-                .query((rs, rowNum) -> mapSummary(rs, origin))
+                .query((rs, rowNum) -> new SummaryRow(rs.getLong("main_posting_id"), mapSummary(rs, origin)))
                 .list();
+        Map<Long, List<PostingFact>> factsByPosting = postingFacts.findByPostingIds(
+                rows.stream().map(SummaryRow::mainPostingId).toList());
+        List<JobSummaryResponse> summaries = rows.stream()
+                .map(row -> row.summary().withFacts(factsByPosting.getOrDefault(row.mainPostingId(), List.of()).stream()
+                        .map(fact -> JobFactResponse.from(fact, yearsExperience))
+                        .toList()))
+                .toList();
         return new PageImpl<>(summaries, pageable, total);
+    }
+
+    private record SummaryRow(long mainPostingId, JobSummaryResponse summary) {
     }
 
     /** The jobs among those of the given postings that have no online posting left. */
@@ -294,6 +316,19 @@ public class JobRepository {
                 .toList();
     }
 
+    public List<JobPosting> findAllPostings() {
+        Map<Long, SourceConfig> sources = sourceConfigs.findAllById();
+        return jdbc.sql("SELECT * FROM job_posting ORDER BY id").query((rs, rowNum) -> mapPosting(rs, sources)).list();
+    }
+
+    /** What the job's main posting says, compared with the profile's years of experience. */
+    public List<JobFactResponse> findFacts(Job job, @Nullable Integer yearsExperience) {
+        Long mainPostingId = job.getMainPosting().id();
+        return postingFacts.findByPostingIds(List.of(mainPostingId)).getOrDefault(mainPostingId, List.of()).stream()
+                .map(fact -> JobFactResponse.from(fact, yearsExperience))
+                .toList();
+    }
+
     /**
      * The saved postings of this source with one of the given external IDs, by external ID.
      */
@@ -350,11 +385,17 @@ public class JobRepository {
                 .sql("""
                         INSERT INTO job_posting (job_id, source_config_id, external_id, url, title, company, location, description,
                                                  published_at, is_temporary_agency_work, last_seen_at, gone_at, changed_at,
-                                                 latitude, longitude)
+                                                 latitude, longitude,
+                                                 job_kind, salary_from, salary_to, salary_period, contract_type, contract_months,
+                                                 is_home_office_possible, home_office_percent, working_times,
+                                                 is_career_changer_welcome)
                         VALUES (:jobId, :sourceConfigId, :externalId, :url, :title, :company, :location, :description,
-                                :publishedAt, :isTemporaryAgencyWork, :lastSeenAt, :goneAt, :changedAt, :latitude, :longitude)
+                                :publishedAt, :isTemporaryAgencyWork, :lastSeenAt, :goneAt, :changedAt, :latitude, :longitude,
+                                :jobKind, :salaryFrom, :salaryTo, :salaryPeriod, :contractType, :contractMonths,
+                                :isHomeOfficePossible, :homeOfficePercent, :workingTimes, :isCareerChangerWelcome)
                         RETURNING id""")
                 .params(coordinateParams(posting))
+                .params(sourceFactParams(posting.sourceFacts()))
                 .param("jobId", job.getId())
                 .param("sourceConfigId", sourceConfig.getId())
                 .param("externalId", posting.externalId())
@@ -462,7 +503,9 @@ public class JobRepository {
                 rs.getBoolean("is_new"),
                 rs.getString("opened_at") != null,
                 rs.getBoolean("is_online"),
-                rs.getBoolean("is_temporary_agency_work"));
+                rs.getBoolean("is_temporary_agency_work"),
+                JobKindTag.of(toEnum(JobKind.class, rs.getString("job_kind")), rs.getString("title")),
+                List.of());
     }
 
     private static MainPostingText mapMainPostingText(ResultSet rs) throws SQLException {
@@ -496,7 +539,8 @@ public class JobRepository {
                 SqliteTimestamps.parse(rs.getString("last_seen_at")),
                 SqliteTimestamps.parse(rs.getString("gone_at")),
                 SqliteTimestamps.parse(rs.getString("changed_at")),
-                mapCoordinates(rs));
+                mapCoordinates(rs),
+                mapSourceFacts(rs));
     }
 
     // Both or neither, a posting without coordinates has no distance.
@@ -513,6 +557,59 @@ public class JobRepository {
         params.put("latitude", coordinates == null ? null : coordinates.latitude());
         params.put("longitude", coordinates == null ? null : coordinates.longitude());
         return params;
+    }
+
+    private static SourceFacts mapSourceFacts(ResultSet rs) throws SQLException {
+        String workingTimes = rs.getString("working_times");
+        return new SourceFacts(
+                toEnum(JobKind.class, rs.getString("job_kind")),
+                mapSalary(rs),
+                toEnum(ContractType.class, rs.getString("contract_type")),
+                toInteger(rs, "contract_months"),
+                rs.getBoolean("is_home_office_possible"),
+                toInteger(rs, "home_office_percent"),
+                workingTimes.isEmpty() ? Set.of()
+                        : Arrays.stream(workingTimes.split(",")).map(WorkingTime::valueOf).collect(Collectors.toSet()),
+                rs.getBoolean("is_career_changer_welcome"));
+    }
+
+    private static @Nullable Salary mapSalary(ResultSet rs) throws SQLException {
+        SalaryPeriod period = toEnum(SalaryPeriod.class, rs.getString("salary_period"));
+        if (period == null) {
+            return null;
+        }
+        double to = rs.getDouble("salary_to");
+        boolean isFixed = rs.wasNull();
+        return new Salary(rs.getDouble("salary_from"), isFixed ? null : to, period);
+    }
+
+    private static Map<String, @Nullable Object> sourceFactParams(SourceFacts facts) {
+        Salary salary = facts.salary();
+        Map<String, @Nullable Object> params = new HashMap<>();
+        params.put("jobKind", toText(facts.jobKind()));
+        params.put("salaryFrom", salary == null ? null : salary.from());
+        params.put("salaryTo", salary == null ? null : salary.to());
+        params.put("salaryPeriod", salary == null ? null : toText(salary.period()));
+        params.put("contractType", toText(facts.contractType()));
+        params.put("contractMonths", facts.contractMonths());
+        params.put("isHomeOfficePossible", facts.isHomeOfficePossible());
+        params.put("homeOfficePercent", facts.homeOfficePercent());
+        params.put("workingTimes", facts.workingTimes().stream().sorted().map(Enum::name).collect(Collectors.joining(",")));
+        params.put("isCareerChangerWelcome", facts.isCareerChangerWelcome());
+        return params;
+    }
+
+    private static @Nullable Integer toInteger(ResultSet rs, String column) throws SQLException {
+        int value = rs.getInt(column);
+        return rs.wasNull() ? null : value;
+    }
+
+    private static <E extends Enum<E>> @Nullable E toEnum(Class<E> type, @Nullable String name) {
+        return name == null ? null : Enum.valueOf(type, name);
+    }
+
+    private static @Nullable String toText(@Nullable Enum<?> value) {
+        return value == null ? null : value.name();
     }
 
     private static String toText(LocalDate date) {

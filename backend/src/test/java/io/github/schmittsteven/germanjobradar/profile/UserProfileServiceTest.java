@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import io.github.schmittsteven.germanjobradar.facts.PostingFactRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.jobs.Job;
 import io.github.schmittsteven.germanjobradar.jobs.JobPosting;
@@ -19,7 +20,7 @@ import io.github.schmittsteven.germanjobradar.jobs.JobRepository;
 import io.github.schmittsteven.germanjobradar.persistence.RepositoryTest;
 import io.github.schmittsteven.germanjobradar.relevance.RelevanceUpdater;
 
-@Import({ UserProfileRepository.class, UserProfileService.class, RelevanceUpdater.class, JobRepository.class,
+@Import({ UserProfileRepository.class, UserProfileService.class, RelevanceUpdater.class, JobRepository.class, PostingFactRepository.class,
         SourceConfigRepository.class })
 class UserProfileServiceTest extends RepositoryTest {
 

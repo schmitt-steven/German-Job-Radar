@@ -19,12 +19,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpServerErrorException;
 
+import io.github.schmittsteven.germanjobradar.facts.FactType;
+import io.github.schmittsteven.germanjobradar.facts.PostingFactRepository;
+import io.github.schmittsteven.germanjobradar.facts.PostingFactsUpdater;
 import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.persistence.RepositoryTest;
 
-@Import({ JobRepository.class, SourceConfigRepository.class })
+@Import({ JobRepository.class, SourceConfigRepository.class, PostingFactRepository.class, PostingFactsUpdater.class })
 class JobOpenerTest extends RepositoryTest {
 
     private static final Instant FOUND_AT = Instant.parse("2026-10-17T08:30:00Z");
@@ -36,6 +39,9 @@ class JobOpenerTest extends RepositoryTest {
     @Autowired
     private SourceConfigRepository sourceConfigs;
 
+    @Autowired
+    private PostingFactsUpdater factsUpdater;
+
     private final JobDescriptionLoader loader = mock(JobDescriptionLoader.class);
     private JobOpener opener;
     private SourceConfig arbeitsagentur;
@@ -43,7 +49,7 @@ class JobOpenerTest extends RepositoryTest {
     @BeforeEach
     void setUp() {
         arbeitsagentur = sourceConfigs.findAll().getFirst();
-        opener = new JobOpener(jobs, loader, Clock.fixed(NOW, ZoneOffset.UTC));
+        opener = new JobOpener(jobs, loader, factsUpdater, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -68,6 +74,18 @@ class JobOpenerTest extends RepositoryTest {
         opener.open(jobs.findById(job.getId()).orElseThrow());
 
         assertThat(jobs.findById(job.getId()).orElseThrow().getOpenedAt()).isEqualTo(firstOpenedAt);
+    }
+
+    @Test
+    void findsTheFactsOfALoadedDescription() {
+        Job job = savedJob(null);
+        JobPosting posting = job.getMainPosting();
+        when(loader.load(posting)).thenReturn(posting.withDetails("Mindestens 3 Jahre Berufserfahrung", false, null));
+
+        opener.open(job);
+
+        assertThat(jobs.findFacts(job, 1)).containsExactly(new JobFactResponse(FactType.EXPERIENCE, "SEVERAL_YEARS", 3.0, null,
+                true, "Mindestens 3 Jahre Berufserfahrung"));
     }
 
     @Test

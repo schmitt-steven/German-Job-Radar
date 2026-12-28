@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -31,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
 
+import io.github.schmittsteven.germanjobradar.facts.FactType;
+import io.github.schmittsteven.germanjobradar.facts.PostingFactRepository;
+import io.github.schmittsteven.germanjobradar.facts.PostingFactsUpdater;
 import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
 import io.github.schmittsteven.germanjobradar.job_sources.JobSource;
 import io.github.schmittsteven.germanjobradar.job_sources.SearchCriteria;
@@ -38,10 +42,13 @@ import io.github.schmittsteven.germanjobradar.job_sources.SearchResult;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
+import io.github.schmittsteven.germanjobradar.jobs.ContractType;
 import io.github.schmittsteven.germanjobradar.jobs.Job;
+import io.github.schmittsteven.germanjobradar.jobs.JobFactResponse;
 import io.github.schmittsteven.germanjobradar.jobs.JobPosting;
 import io.github.schmittsteven.germanjobradar.jobs.JobRepository;
 import io.github.schmittsteven.germanjobradar.jobs.Reaction;
+import io.github.schmittsteven.germanjobradar.jobs.SourceFacts;
 import io.github.schmittsteven.germanjobradar.persistence.RepositoryTest;
 import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 import io.github.schmittsteven.germanjobradar.profile.UserProfile;
@@ -50,7 +57,7 @@ import io.github.schmittsteven.germanjobradar.relevance.RelevanceUpdater;
 
 // The run commits on its own, so the test can't run inside a rolled-back transaction.
 @Import({ JobRepository.class, RunRepository.class, SourceConfigRepository.class, UserProfileRepository.class,
-        RelevanceUpdater.class })
+        RelevanceUpdater.class, PostingFactRepository.class, PostingFactsUpdater.class })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class JobSearchServiceTest extends RepositoryTest {
 
@@ -69,6 +76,9 @@ class JobSearchServiceTest extends RepositoryTest {
 
     @Autowired
     private UserProfileRepository userProfileRepository;
+
+    @Autowired
+    private PostingFactsUpdater factsUpdater;
 
     @Autowired
     private RelevanceUpdater relevanceUpdater;
@@ -247,6 +257,19 @@ class JobSearchServiceTest extends RepositoryTest {
         assertThat(posting.description()).isEqualTo("Volltext");
         assertThat(posting.isTemporaryAgencyWork()).isTrue();
         assertThat(source.detailCalls).isEmpty();
+    }
+
+    @Test
+    void setsTheFactsOfNewJobsAndOfUpdatedPostings() {
+        SourceFacts fields = new SourceFacts(null, null, ContractType.PERMANENT, null, false, null, Set.of(), false);
+        Job known = saveJob(savedPosting("a"));
+        source.found = List.of(posting("a", null).withSourceFacts(fields), posting("b", null).withSourceFacts(fields));
+
+        service.start();
+
+        assertThat(jobs.findFacts(known, null)).extracting(JobFactResponse::type).containsExactly(FactType.CONTRACT);
+        assertThat(jobs.findFacts(jobs.findByPosting(arbeitsagentur, "b").orElseThrow(), null))
+                .extracting(JobFactResponse::type).containsExactly(FactType.CONTRACT);
     }
 
     @Test
@@ -625,7 +648,7 @@ class JobSearchServiceTest extends RepositoryTest {
 
     private JobSearchService newService(Executor executor) {
         JobDescriptionLoader loader = new JobDescriptionLoader(List.of(source), Duration.ZERO);
-        return new JobSearchService(List.of(source), sourceConfigs, jobs, runs, userProfileRepository, loader, relevanceUpdater,
+        return new JobSearchService(List.of(source), sourceConfigs, jobs, runs, userProfileRepository, loader, factsUpdater, relevanceUpdater,
                 transactionManager, executor);
     }
 

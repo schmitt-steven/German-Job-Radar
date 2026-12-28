@@ -1,13 +1,15 @@
 package io.github.schmittsteven.germanjobradar.relevance;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import org.jspecify.annotations.Nullable;
 
 import io.github.schmittsteven.germanjobradar.profile.CareerLevel;
 
 /** The levels a title can name, in order. Two levels are too far apart if one lies between them. */
-enum PostingLevel {
+public enum PostingLevel {
     ENTRY("Ausbildung", "Azubi", "Praktikum", "Praktikant", "Werkstudent"),
     JUNIOR("Junior"),
     MID("Mid"),
@@ -22,6 +24,17 @@ enum PostingLevel {
 
     boolean isNamedIn(String lowercasedText) {
         return words.stream().anyMatch(word -> word.isIn(lowercasedText));
+    }
+
+    /** True if the title names a level above Junior. "(Senior)" in brackets is open to both and doesn't count. */
+    public static boolean isAboveJunior(String title) {
+        String lowercasedTitle = title.toLowerCase(Locale.ROOT).replaceAll("\\([^)]*\\)", " ");
+        return Arrays.stream(values()).anyMatch(level -> level.compareTo(JUNIOR) > 0 && level.isNamedIn(lowercasedTitle));
+    }
+
+    /** True if the title names Junior and no level above it. "(Junior)" in brackets counts, such a job is open to both. */
+    public static boolean isJunior(String title) {
+        return JUNIOR.isNamedIn(title.toLowerCase(Locale.ROOT)) && !isAboveJunior(title);
     }
 
     boolean isFarFrom(PostingLevel other) {

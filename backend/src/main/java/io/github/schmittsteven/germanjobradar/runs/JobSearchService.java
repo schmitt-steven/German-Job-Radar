@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.github.schmittsteven.germanjobradar.facts.PostingFactsUpdater;
 import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
 import io.github.schmittsteven.germanjobradar.job_sources.JobSource;
 import io.github.schmittsteven.germanjobradar.job_sources.SearchCriteria;
@@ -62,6 +63,7 @@ public class JobSearchService {
     private final RunRepository runs;
     private final UserProfileRepository userProfileRepository;
     private final JobDescriptionLoader descriptionLoader;
+    private final PostingFactsUpdater factsUpdater;
     private final RelevanceUpdater relevanceUpdater;
     private final TransactionTemplate transactionTemplate;
     private final Executor executor;
@@ -72,8 +74,10 @@ public class JobSearchService {
     @Autowired
     public JobSearchService(List<JobSource> sources, SourceConfigRepository sourceConfigs, JobRepository jobs,
             RunRepository runs, UserProfileRepository userProfileRepository, JobDescriptionLoader descriptionLoader,
-            RelevanceUpdater relevanceUpdater, PlatformTransactionManager transactionManager) {
-        this(sources, sourceConfigs, jobs, runs, userProfileRepository, descriptionLoader, relevanceUpdater, transactionManager,
+            PostingFactsUpdater factsUpdater, RelevanceUpdater relevanceUpdater,
+            PlatformTransactionManager transactionManager) {
+        this(sources, sourceConfigs, jobs, runs, userProfileRepository, descriptionLoader, factsUpdater, relevanceUpdater,
+                transactionManager,
                 Executors.newSingleThreadExecutor(task -> {
                     Thread thread = new Thread(task, "job-search");
                     thread.setDaemon(true);
@@ -84,7 +88,8 @@ public class JobSearchService {
     // Tests pass an executor they control.
     JobSearchService(List<JobSource> sources, SourceConfigRepository sourceConfigs, JobRepository jobs,
             RunRepository runs, UserProfileRepository userProfileRepository, JobDescriptionLoader descriptionLoader,
-            RelevanceUpdater relevanceUpdater, PlatformTransactionManager transactionManager, Executor executor) {
+            PostingFactsUpdater factsUpdater, RelevanceUpdater relevanceUpdater,
+            PlatformTransactionManager transactionManager, Executor executor) {
         for (JobSource source : sources) {
             sourcesByType.put(source.type(), source);
         }
@@ -93,6 +98,7 @@ public class JobSearchService {
         this.runs = runs;
         this.userProfileRepository = userProfileRepository;
         this.descriptionLoader = descriptionLoader;
+        this.factsUpdater = factsUpdater;
         this.relevanceUpdater = relevanceUpdater;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.executor = executor;
@@ -369,7 +375,7 @@ public class JobSearchService {
             updatedPostings.forEach(jobs::updatePosting);
             fetches.forEach(fetch -> fetch.lookedUpPostings().forEach(jobs::updatePosting));
             newJobs.forEach(jobs::insert);
-            updateRelevance(updatedPostings, newJobs);
+            updateFactsAndRelevance(updatedPostings, newJobs);
             fetches.stream().map(SourceFetch::center).filter(Objects::nonNull).findFirst()
                     .ifPresent(center -> userProfileRepository.saveLocationCoordinates(criteria.plz(), center));
             long runId = Objects.requireNonNull(activeRun.run.getId());
@@ -391,13 +397,12 @@ public class JobSearchService {
     }
 
     // New jobs and updated ones, since a refreshed posting can change the title or become the main one.
-    // Looked-up postings only change their seen and gone times, which the relevance doesn't read.
-    private void updateRelevance(List<JobPosting> updatedPostings, List<Job> newJobs) {
-        List<Long> postingIds = Stream.concat(
-                updatedPostings.stream().map(JobPosting::id),
-                newJobs.stream().flatMap(job -> job.getPostings().stream()).map(JobPosting::id))
-                .toList();
-        relevanceUpdater.updateJobsOfPostings(postingIds);
+    // Looked-up postings only change their seen and gone times, which neither reads.
+    private void updateFactsAndRelevance(List<JobPosting> updatedPostings, List<Job> newJobs) {
+        List<JobPosting> postings = Stream.concat(updatedPostings.stream(),
+                newJobs.stream().flatMap(job -> job.getPostings().stream())).toList();
+        factsUpdater.update(postings);
+        relevanceUpdater.updateJobsOfPostings(postings.stream().map(JobPosting::id).toList());
     }
 
     // Marks the run as failed after an unexpected error. Nothing was saved, unless a cancel came first.

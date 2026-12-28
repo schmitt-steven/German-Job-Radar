@@ -1,11 +1,13 @@
 package io.github.schmittsteven.germanjobradar.jobs;
 
 import java.time.Clock;
+import java.util.List;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 
+import io.github.schmittsteven.germanjobradar.facts.PostingFactsUpdater;
 import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
 
 /** Opening a job. Queuing it for scoring follows in milestone 4. */
@@ -14,16 +16,18 @@ public class JobOpener {
 
     private final JobRepository jobRepository;
     private final JobDescriptionLoader descriptionLoader;
+    private final PostingFactsUpdater factsUpdater;
     private final Clock clock;
 
     @Autowired
-    public JobOpener(JobRepository jobRepository, JobDescriptionLoader descriptionLoader) {
-        this(jobRepository, descriptionLoader, Clock.systemUTC());
+    public JobOpener(JobRepository jobRepository, JobDescriptionLoader descriptionLoader, PostingFactsUpdater factsUpdater) {
+        this(jobRepository, descriptionLoader, factsUpdater, Clock.systemUTC());
     }
 
-    JobOpener(JobRepository jobRepository, JobDescriptionLoader descriptionLoader, Clock clock) {
+    JobOpener(JobRepository jobRepository, JobDescriptionLoader descriptionLoader, PostingFactsUpdater factsUpdater, Clock clock) {
         this.jobRepository = jobRepository;
         this.descriptionLoader = descriptionLoader;
+        this.factsUpdater = factsUpdater;
         this.clock = clock;
     }
 
@@ -41,6 +45,7 @@ public class JobOpener {
         try {
             JobPosting loaded = this.descriptionLoader.load(mainPosting);
             jobRepository.updatePosting(job, loaded);
+            factsUpdater.update(List.of(loaded));
             return new OpenedJob(job, null);
         } catch (RestClientException e) {
             return new OpenedJob(job, e.getMessage());

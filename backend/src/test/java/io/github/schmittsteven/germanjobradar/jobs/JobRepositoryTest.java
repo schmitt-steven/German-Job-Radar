@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
+import io.github.schmittsteven.germanjobradar.facts.PostingFactRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
@@ -27,7 +29,7 @@ import io.github.schmittsteven.germanjobradar.runs.Run;
 import io.github.schmittsteven.germanjobradar.runs.RunRepository;
 import io.github.schmittsteven.germanjobradar.runs.RunStatus;
 
-@Import({ JobRepository.class, SourceConfigRepository.class, RunRepository.class })
+@Import({ JobRepository.class, SourceConfigRepository.class, RunRepository.class, PostingFactRepository.class })
 class JobRepositoryTest extends RepositoryTest {
 
     private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.MILLIS);
@@ -85,6 +87,24 @@ class JobRepositoryTest extends RepositoryTest {
         assertThat(loaded.isTemporaryAgencyWork()).isTrue();
         assertThat(loaded.lastSeenAt()).isEqualTo(NOW);
         assertThat(loaded.goneAt()).isEqualTo(NOW.plusSeconds(60));
+    }
+
+    @Test
+    void sourceFactsSurviveARoundTripAndAnUpdate() {
+        SourceFacts all = new SourceFacts(JobKind.APPRENTICESHIP, new Salary(15.23, 17.5, SalaryPeriod.HOUR),
+                ContractType.FIXED_TERM, 12, true, 60, Set.of(WorkingTime.PART_TIME, WorkingTime.SHIFT_WORK), true);
+        SourceFacts fixedSalary = new SourceFacts(null, new Salary(45000, null, SalaryPeriod.YEAR), null, null, false, null,
+                Set.of(), false);
+        Job job = new Job(NOW, posting("10000-20-S", "Lagerist").withSourceFacts(all));
+        jobs.insert(job);
+
+        assertThat(jobs.findById(job.getId()).orElseThrow().getMainPosting().sourceFacts()).isEqualTo(all);
+
+        jobs.updatePosting(job.getMainPosting().withSourceFacts(fixedSalary));
+        assertThat(jobs.findById(job.getId()).orElseThrow().getMainPosting().sourceFacts()).isEqualTo(fixedSalary);
+
+        jobs.updatePosting(job.getMainPosting().withSourceFacts(SourceFacts.NONE));
+        assertThat(jobs.findById(job.getId()).orElseThrow().getMainPosting().sourceFacts()).isEqualTo(SourceFacts.NONE);
     }
 
     @Test
@@ -417,7 +437,7 @@ class JobRepositoryTest extends RepositoryTest {
         jobs.findMainPostingTexts().forEach(text -> points.put(text.jobId(), text.title().startsWith("high") ? 5 : 1));
         jobs.updateRelevancePoints(points);
 
-        List<String> titles = jobs.findSummaries(filter(JobView.ALL), JobSorting.RELEVANCE, PageRequest.of(0, 50), null)
+        List<String> titles = jobs.findSummaries(filter(JobView.ALL), JobSorting.RELEVANCE, PageRequest.of(0, 50), null, null)
                 .getContent().stream().map(JobSummaryResponse::title).toList();
 
         assertThat(titles).containsExactly("high-new", "high-old", "low-new");
@@ -473,14 +493,14 @@ class JobRepositoryTest extends RepositoryTest {
             jobs.insert(new Job(NOW.minusSeconds(100 + i), posting("p" + i, "Filler " + i)));
         }
 
-        Page<JobSummaryResponse> page = jobs.findSummaries(filter(JobView.ALL), JobSorting.DATE, PageRequest.of(0, 2), null);
+        Page<JobSummaryResponse> page = jobs.findSummaries(filter(JobView.ALL), JobSorting.DATE, PageRequest.of(0, 2), null, null);
 
         assertThat(page.getTotalElements()).isEqualTo(4);
         assertThat(page.getContent()).hasSize(2);
-        assertThat(jobs.findSummaries(filter(JobView.ALL), JobSorting.DATE, PageRequest.of(1, 2), null).getContent()).hasSize(2);
+        assertThat(jobs.findSummaries(filter(JobView.ALL), JobSorting.DATE, PageRequest.of(1, 2), null, null).getContent()).hasSize(2);
         assertThat(findSummaries(filter(JobView.ALL)).getContent()).contains(new JobSummaryResponse(job.getId(), "Backend", "ACME", "Köln", null,
                 List.of(SourceType.ARBEITSAGENTUR), LocalDate.of(2026, 9, 3), JobStatus.NOT_APPLIED, Reaction.NONE,
-                true, false, true, true));
+                true, false, true, true, List.of(), List.of()));
     }
 
     @Test
@@ -521,7 +541,7 @@ class JobRepositoryTest extends RepositoryTest {
 
         assertThat(jobs.findById(job.getId()).orElseThrow().getMainPosting().coordinates()).isEqualTo(troisdorf);
         Map<String, Integer> distances = new HashMap<>();
-        jobs.findSummaries(filter(JobView.ALL), JobSorting.DATE, PageRequest.of(0, 50), new GeoPoint(50.9514309, 6.969884))
+        jobs.findSummaries(filter(JobView.ALL), JobSorting.DATE, PageRequest.of(0, 50), new GeoPoint(50.9514309, 6.969884), null)
                 .forEach(summary -> distances.put(summary.title(), summary.distanceKm()));
         assertThat(distances).containsEntry("Mit Ort", 20).containsEntry("Ohne Ort", null);
     }
@@ -534,9 +554,9 @@ class JobRepositoryTest extends RepositoryTest {
         jobs.insert(new Job(NOW.minusSeconds(2), posting("d3", "Düsseldorf").withCoordinates(new GeoPoint(51.2277, 6.7735))));
         jobs.insert(new Job(NOW.minusSeconds(3), posting("d4", "Hürth").withCoordinates(new GeoPoint(50.8775, 6.8761))));
 
-        List<String> byDistance = jobs.findSummaries(filter(JobView.ALL), JobSorting.DISTANCE, PageRequest.of(0, 50), koeln)
+        List<String> byDistance = jobs.findSummaries(filter(JobView.ALL), JobSorting.DISTANCE, PageRequest.of(0, 50), koeln, null)
                 .map(JobSummaryResponse::title).getContent();
-        List<String> withoutOrigin = jobs.findSummaries(filter(JobView.ALL), JobSorting.DISTANCE, PageRequest.of(0, 50), null)
+        List<String> withoutOrigin = jobs.findSummaries(filter(JobView.ALL), JobSorting.DISTANCE, PageRequest.of(0, 50), null, null)
                 .map(JobSummaryResponse::title).getContent();
 
         assertThat(byDistance).containsExactly("Hürth", "Bonn", "Düsseldorf", "Ohne Ort");
@@ -562,7 +582,7 @@ class JobRepositoryTest extends RepositoryTest {
     }
 
     private Page<JobSummaryResponse> findSummaries(JobFilter filter) {
-        return jobs.findSummaries(filter, JobSorting.DATE, PageRequest.of(0, 50), null);
+        return jobs.findSummaries(filter, JobSorting.DATE, PageRequest.of(0, 50), null, null);
     }
 
     private List<String> titles(JobFilter filter) {

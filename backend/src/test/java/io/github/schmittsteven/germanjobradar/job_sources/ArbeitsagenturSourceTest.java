@@ -17,10 +17,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -31,7 +33,13 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseCreator;
 import org.springframework.web.client.RestClient;
 
+import io.github.schmittsteven.germanjobradar.jobs.ContractType;
+import io.github.schmittsteven.germanjobradar.jobs.JobKind;
 import io.github.schmittsteven.germanjobradar.jobs.JobPosting;
+import io.github.schmittsteven.germanjobradar.jobs.Salary;
+import io.github.schmittsteven.germanjobradar.jobs.SalaryPeriod;
+import io.github.schmittsteven.germanjobradar.jobs.SourceFacts;
+import io.github.schmittsteven.germanjobradar.jobs.WorkingTime;
 import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 
 class ArbeitsagenturSourceTest {
@@ -174,6 +182,54 @@ class ArbeitsagenturSourceTest {
     }
 
     @Test
+    void loadDetailsReadsTheSourceFacts() {
+        expectDetails(TEMPORARY_REFNR_ID, withSuccess(fixture("details_zeitarbeit.json"), MediaType.APPLICATION_JSON));
+
+        JobPosting loaded = source.loadDetails(posting(TEMPORARY_REFNR));
+
+        assertThat(loaded.sourceFacts()).isEqualTo(new SourceFacts(JobKind.NORMAL, null, ContractType.PERMANENT, null, true, 40,
+                Set.of(WorkingTime.FULL_TIME), false));
+    }
+
+    @Test
+    void searchReadsTheSourceFactsOfARow() {
+        SourceFacts facts = searchFacts("""
+                "stellenangebotsart": "ARBEIT", "verguetungsangabe": "STUNDENLOHN", "gehaltsspanneVon": 15.23,
+                "gehaltsspanneBis": 17, "vertragsdauer": "BEFRISTET", "befristungInMonaten": 12, "homeofficemoeglich": false,
+                "arbeitszeitVollzeit": false, "arbeitszeitTeilzeitAbend": true, "arbeitszeitSchichtNachtWochenende": true,
+                "istGeringfuegigeBeschaeftigung": true, "quereinstiegGeeignet": true""");
+
+        assertThat(facts).isEqualTo(new SourceFacts(JobKind.NORMAL, new Salary(15.23, 17.0, SalaryPeriod.HOUR),
+                ContractType.FIXED_TERM, 12, false, null,
+                Set.of(WorkingTime.PART_TIME, WorkingTime.MINI_JOB, WorkingTime.SHIFT_WORK), true));
+    }
+
+    @Test
+    void searchReadsAFixedSalaryAndTheFirstYearOfTrainingPay() {
+        assertThat(searchFacts("\"verguetungsangabe\": \"JAHRESGEHALT\", \"festgehalt\": 45000").salary())
+                .isEqualTo(new Salary(45000, null, SalaryPeriod.YEAR));
+
+        SourceFacts training = searchFacts("""
+                "stellenangebotsart": "AUSBILDUNG", "verguetungsangabe": "AUSBILDUNGSVERGUETUNG_NACH_JAHREN",
+                "ausbildungsverguetungJahr1": 1368.26, "ausbildungsverguetungJahr2": 1418.2""");
+        assertThat(training.jobKind()).isEqualTo(JobKind.APPRENTICESHIP);
+        assertThat(training.salary()).isEqualTo(new Salary(1368.26, null, SalaryPeriod.MONTH));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "PRAKTIKUM_TRAINEE, INTERNSHIP_OR_TRAINEE", "SELBSTAENDIGKEIT, SELF_EMPLOYED", "ETWAS_NEUES," })
+    void searchReadsTheKindOfJob(String value, JobKind expected) {
+        assertThat(searchFacts("\"stellenangebotsart\": \"" + value + "\"").jobKind()).isEqualTo(expected);
+    }
+
+    @Test
+    void aRowWithoutTheFieldsHasNoSourceFacts() {
+        assertThat(searchFacts("\"verguetungsangabe\": \"KEINE_ANGABEN\", \"vertragsdauer\": \"KEINE_ANGABE\""))
+                .isEqualTo(SourceFacts.NONE);
+        assertThat(searchFacts("\"verguetungsangabe\": \"STUNDENLOHN\"").salary()).isNull();
+    }
+
+    @Test
     void isOnlineIsTrueOnA200() {
         expectDetails(UNPADDED_REFNR_ID, withSuccess(fixture("details_0.json"), MediaType.APPLICATION_JSON));
 
@@ -207,6 +263,13 @@ class ArbeitsagenturSourceTest {
         expectDetails(UNPADDED_REFNR_ID, withStatus(HttpStatus.FORBIDDEN));
 
         assertThat(source.isOnline(posting(UNPADDED_REFNR))).isEqualTo(Optional.empty());
+    }
+
+    private SourceFacts searchFacts(String fields) {
+        server.reset();
+        server.expect(requestTo(startsWith(SEARCH_URL))).andRespond(withSuccess(
+                "{\"ergebnisliste\": [{\"referenznummer\": \"1-S\", " + fields + "}]}", MediaType.APPLICATION_JSON));
+        return source.search(CONFIG, KOELN).postings().getFirst().sourceFacts();
     }
 
     private void expectSearch(String fixtureName) {

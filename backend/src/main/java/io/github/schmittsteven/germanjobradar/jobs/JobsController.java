@@ -45,7 +45,8 @@ public class JobsController {
         @RequestParam(defaultValue = "RELEVANCE") JobSorting sort,
         Pageable pageable
     ) {
-        return jobRepository.findSummaries(new JobFilter(view, query, company, location, source), sort, pageable, origin());
+        return jobRepository.findSummaries(new JobFilter(view, query, company, location, source), sort, pageable, origin(),
+                yearsExperience());
     }
 
     @GetMapping("/api/jobs/location-and-company-values")
@@ -56,13 +57,14 @@ public class JobsController {
     @GetMapping("/api/jobs/{id}")
     public JobDetailResponse getJob(@PathVariable long id) {
         Job job = findJob(id);
-        return JobDetailResponse.from(job, jobRepository.isNew(id), origin());
+        return JobDetailResponse.from(job, jobRepository.isNew(id), origin(), facts(job));
     }
 
     @PostMapping("/api/jobs/{id}/open")
     public JobDetailResponse openJob(@PathVariable long id) {
         OpenedJob opened = jobOpener.open(findJob(id));
-        return JobDetailResponse.from(opened.job(), jobRepository.isNew(id), origin(), opened.descriptionError());
+        return JobDetailResponse.from(opened.job(), jobRepository.isNew(id), origin(), facts(opened.job()),
+                opened.descriptionError());
     }
 
     @PatchMapping("/api/jobs/{id}")
@@ -75,7 +77,7 @@ public class JobsController {
             job.setReaction(request.reaction());
         }
         jobRepository.update(job);
-        return JobSummaryResponse.from(job, jobRepository.isNew(id), origin());
+        return JobSummaryResponse.from(job, jobRepository.isNew(id), origin(), facts(job));
     }
 
     @DeleteMapping("/api/jobs")
@@ -86,6 +88,14 @@ public class JobsController {
     // The profile's place, which the distances are measured from.
     private @Nullable GeoPoint origin() {
         return userProfileRepository.findLocationCoordinates().orElse(null);
+    }
+
+    private List<JobFactResponse> facts(Job job) {
+        return jobRepository.findFacts(job, yearsExperience());
+    }
+
+    private @Nullable Integer yearsExperience() {
+        return userProfileRepository.get().getYearsExperience();
     }
 
     private Job findJob(long id) {

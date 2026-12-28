@@ -6,6 +6,7 @@ import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 
+import io.github.schmittsteven.germanjobradar.facts.JobKindTag;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
 import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 
@@ -22,12 +23,14 @@ public record JobSummaryResponse(
     boolean isNew,
     boolean isSeen,
     boolean isOnline,
-    boolean isTemporaryAgencyWork) {
+    boolean isTemporaryAgencyWork,
+    List<JobKindTag> jobKinds,
+    List<JobFactResponse> facts) {
 
     /**
-     * {@code isNew} depends on the latest run and {@code origin} is the profile's place
+     * {@code isNew} depends on the latest run, {@code origin} is the profile's place and {@code facts} are the main posting's
      */
-    public static JobSummaryResponse from(Job job, boolean isNew, @Nullable GeoPoint origin) {
+    public static JobSummaryResponse from(Job job, boolean isNew, @Nullable GeoPoint origin, List<JobFactResponse> facts) {
         JobPosting mainPosting = job.getMainPosting();
         List<SourceType> sources = job.getPostings().stream()
                 .map(posting -> Objects.requireNonNull(posting.sourceConfig()).getType())
@@ -46,7 +49,14 @@ public record JobSummaryResponse(
                 isNew,
                 job.getOpenedAt() != null,
                 !job.isOffline(),
-                job.getPostings().stream().anyMatch(JobPosting::isTemporaryAgencyWork));
+                job.getPostings().stream().anyMatch(JobPosting::isTemporaryAgencyWork),
+                JobKindTag.of(mainPosting.sourceFacts().jobKind(), mainPosting.title()),
+                facts);
+    }
+
+    JobSummaryResponse withFacts(List<JobFactResponse> facts) {
+        return new JobSummaryResponse(id, title, company, location, distanceKm, sources, publishedAt, status, reaction, isNew, isSeen,
+                isOnline, isTemporaryAgencyWork, jobKinds, facts);
     }
 
     /** Null when either side has no coordinates. */

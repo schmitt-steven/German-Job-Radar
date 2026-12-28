@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -55,6 +56,16 @@ class JobPostingTest {
 
         assertThat(refreshed.description()).isEqualTo("Neuer Text");
         assertThat(refreshed.isTemporaryAgencyWork()).isFalse();
+    }
+
+    @Test
+    void refreshedWithTakesTheSourceFactsOfTheSearchResult() {
+        SourceFacts old = new SourceFacts(JobKind.NORMAL, new Salary(40000, null, SalaryPeriod.YEAR), null, null, false, null,
+                Set.of(WorkingTime.FULL_TIME), false);
+        SourceFacts fresh = new SourceFacts(JobKind.NORMAL, null, null, null, true, null, Set.of(WorkingTime.PART_TIME), false);
+        JobPosting found = new JobPosting("a", "u", "t", "c", "l", null, null, false, LATER, null).withSourceFacts(fresh);
+
+        assertThat(saved.withSourceFacts(old).refreshedWith(found).sourceFacts()).isEqualTo(fresh);
     }
 
     @Test

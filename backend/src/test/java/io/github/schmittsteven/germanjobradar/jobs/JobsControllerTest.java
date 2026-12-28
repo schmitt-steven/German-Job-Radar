@@ -17,16 +17,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import io.github.schmittsteven.germanjobradar.facts.FactType;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
 import io.github.schmittsteven.germanjobradar.places.GeoPoint;
+import io.github.schmittsteven.germanjobradar.profile.UserProfile;
 import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
 import io.github.schmittsteven.germanjobradar.web.ApiExceptionHandler;
 
@@ -44,6 +48,31 @@ class JobsControllerTest {
             .standaloneSetup(new JobsController(repository, opener, profiles))
             .setControllerAdvice(new ApiExceptionHandler())
             .build();
+
+    @BeforeEach
+    void setUp() {
+        UserProfile profile = new UserProfile();
+        profile.setYearsExperience(2);
+        when(profiles.get()).thenReturn(profile);
+    }
+
+    @Test
+    void getJobReturnsItsFactsAndKindTags() throws Exception {
+        Job job = job();
+        job.replacePosting(job.getMainPosting().withSourceFacts(new SourceFacts(JobKind.SELF_EMPLOYED, null, null, null, false,
+                null, Set.of(), false)));
+        when(repository.findById(42)).thenReturn(Optional.of(job));
+        when(repository.findFacts(job, 2)).thenReturn(List.of(
+                new JobFactResponse(FactType.EXPERIENCE, "SEVERAL_YEARS", 3.0, null, true, "Mindestens 3 Jahre")));
+
+        mvc.perform(get("/api/jobs/42"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobKinds[0]").value("SELF_EMPLOYED"))
+                .andExpect(jsonPath("$.facts[0].type").value("EXPERIENCE"))
+                .andExpect(jsonPath("$.facts[0].amount").value(3.0))
+                .andExpect(jsonPath("$.facts[0].isConflict").value(true))
+                .andExpect(jsonPath("$.facts[0].evidence").value("Mindestens 3 Jahre"));
+    }
 
     @Test
     void locationAndCompanyValuesAreThoseOfTheGivenView() throws Exception {
