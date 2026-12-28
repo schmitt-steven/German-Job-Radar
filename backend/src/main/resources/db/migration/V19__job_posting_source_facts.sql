@@ -1,4 +1,4 @@
--- What the sources fields say about the job. Saved postings get them when a run finds them again
+-- What the source's fields say about the job. Saved postings get them when a run finds them again
 ALTER TABLE job_posting ADD COLUMN job_kind TEXT;
 ALTER TABLE job_posting ADD COLUMN salary_from REAL;
 ALTER TABLE job_posting ADD COLUMN salary_to REAL;
