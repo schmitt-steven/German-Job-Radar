@@ -338,6 +338,39 @@ describe('JobList', () => {
     expect(element.textContent).toContain('Jobs konnten nicht geladen werden.');
   });
 
+  describe('scroll bar', () => {
+    // jsdom has no layout, so the column gets its sizes here.
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(2000);
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(2000);
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(800);
+      getJobs.mockReturnValue(of(page([job(1, 'Java-Entwickler'), job(2, 'Data Engineer')])));
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    function marker(element: HTMLElement): Element | null {
+      return element.querySelector('button[aria-label="Zum offenen Job"]');
+    }
+
+    it('marks the open job while it is in the list', async () => {
+      const element = await renderAt('/?job=2');
+      expect(marker(element)).not.toBeNull();
+
+      await TestBed.inject(Router).navigateByUrl('/?job=99');
+      await fixture.whenStable();
+
+      expect(element.querySelector('app-list-scroll-bar .handle')).not.toBeNull();
+      expect(marker(element)).toBeNull();
+    });
+
+    it('is hidden when everything fits', async () => {
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(2000);
+
+      expect((await renderAt('/?job=2')).querySelector('.handle')).toBeNull();
+    });
+  });
+
   describe('Mehr laden', () => {
     function moreButton(element: HTMLElement): HTMLButtonElement | undefined {
       return [...element.querySelectorAll('button')].find((button) =>

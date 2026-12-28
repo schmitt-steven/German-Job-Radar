@@ -24,6 +24,7 @@ import { JobView } from '../status/status-types';
 import { EmptyState } from './empty-state';
 import { JobCard } from './job-card';
 import { JobToolbar } from './job-toolbar';
+import { ListScrollBar } from './list-scroll-bar';
 import { JobChanges } from './job-changes';
 import { SelectedJob } from './selected-job';
 
@@ -45,7 +46,7 @@ const TITLES: Record<JobView, string> = {
 @Component({
   selector: 'main[app-job-list]',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EmptyState, JobCard, JobToolbar],
+  imports: [EmptyState, JobCard, JobToolbar, ListScrollBar],
   template: `
     <div class="heading">
       <h1>{{ title() }}</h1>
@@ -79,7 +80,13 @@ const TITLES: Record<JobView, string> = {
           <app-empty-state icon="filter" headline="Kein Signal" text="Nichts passt zu diesen Filtern." />
         }
       } @else {
-        <ul [attr.aria-busy]="jobs.isLoading()">
+        <app-list-scroll-bar
+          [list]="list"
+          [loadedCount]="rows().length"
+          [totalCount]="loaded.hasMore ? loaded.total : rows().length"
+          [openJobIndex]="openJobIndex()"
+        />
+        <ul #list [attr.aria-busy]="jobs.isLoading()">
           @for (job of rows(); track job.id) {
             <li
               app-job-card
@@ -242,6 +249,11 @@ export class JobList {
   /** The loaded jobs with the changes saved since they were loaded. */
   protected readonly rows = computed(
     () => this.loaded()?.jobs.map((job) => this.changes.apply(job)) ?? [],
+  );
+
+  /** -1 if the open job isn't among the loaded ones. */
+  protected readonly openJobIndex = computed(() =>
+    this.rows().findIndex((job) => job.id === this.selectedJob.id()),
   );
 
   constructor() {
