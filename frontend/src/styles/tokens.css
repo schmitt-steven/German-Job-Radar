@@ -34,6 +34,17 @@
   --red-text: #f0a29e;
   --red-text-soft: #dda6a1;
 
+  /* "Überblick" chips and what they highlight. The tones are rgb parts, each use sets its own alpha. */
+  --tone-conflict: 229, 115, 111;
+  --tone-match: 163, 217, 184;
+  --tone-neutral: 255, 240, 220;
+  --tone-highlight: 255, 226, 178;
+  --conflict-heading: #fcd3cf;
+  --conflict-chip: #fde8e6;
+  --match-heading: #c4ebd3;
+  --match-chip: #d4f0df;
+  --neutral-chip: #ded9d0;
+
   --line-faint: rgba(255, 255, 255, 0.05);
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.12);

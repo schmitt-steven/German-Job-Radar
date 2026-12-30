@@ -138,16 +138,12 @@ const STEPS: readonly Step[] = [
       border: 0;
       background: none;
       font-size: var(--text-base);
-      color: var(--text-dim);
+      color: var(--text);
       cursor: pointer;
     }
 
     .step:disabled {
       cursor: progress;
-    }
-
-    .step.reached {
-      color: var(--text-muted);
     }
 
     .step[aria-pressed='true'] {

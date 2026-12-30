@@ -15,6 +15,8 @@ export interface JobSummary {
   isSeen: boolean;
   isOnline: boolean;
   isTemporaryAgencyWork: boolean;
+  /** Empty for a normal job, two only for "Praktikum / Werkstudent". */
+  jobKinds: JobKind[];
   /** All facts of the main posting in display order. */
   facts: JobFact[];
 }
@@ -63,6 +65,8 @@ export interface JobPosting {
 }
 
 export interface JobDetail extends JobSummary {
+  /** The profile skills the main posting mentions, in the order they are shown. */
+  mentionedSkills: string[];
   /** Why the main posting's description couldn't be loaded, only set by opening the job. */
   descriptionError: string | null;
   postings: JobPosting[];
@@ -73,6 +77,8 @@ export interface JobUpdate {
   status?: JobStatus;
   reaction?: Reaction;
 }
+
+export type JobKind = 'APPRENTICESHIP' | 'INTERNSHIP' | 'WORKING_STUDENT' | 'SELF_EMPLOYED';
 
 export type JobStatus = 'NOT_APPLIED' | 'APPLIED' | 'OFFERED' | 'REJECTED';
 

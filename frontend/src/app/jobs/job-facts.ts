@@ -43,6 +43,8 @@ export interface CardFact {
   label: string;
   /** Why it conflicts with the profile, null if it doesn't. */
   conflictReason: string | null;
+  /** The sentence it was found in, null if it comes from a field of the source. */
+  evidence: string | null;
 }
 
 /** The first facts that stand out, in the given order. The profile's years only word the reason of a conflict. */
@@ -58,6 +60,7 @@ export function cardFacts(facts: JobFact[], yearsExperience: number | null): Car
           icon: cardIcon(fact),
           label,
           conflictReason: fact.isConflict ? conflictReason(fact, yearsExperience) : null,
+          evidence: fact.evidence,
         },
       ];
     })

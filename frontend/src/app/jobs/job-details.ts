@@ -1,25 +1,49 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  linkedSignal,
+} from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Icon } from '../icons/icon';
+import { parseDescription } from './description-format';
 import { DescriptionText } from './description-text';
 import { EmptyState } from './empty-state';
 import { StatusService } from '../status/status-service';
-import { SOURCE_LABELS, formatGoneAt, formatLocation, formatPublishedAt } from './job-format';
+import { JOB_KIND_LABELS, SOURCE_LABELS, formatGoneAt, formatLocation, formatPublishedAt } from './job-format';
 import { JobChanges } from './job-changes';
+import { cardFacts } from './job-facts';
+import { JobOverview } from './job-overview';
 import { SourceType } from '../status/status-types';
 import { JobPosting, JobSummary } from './job-types';
+import { MarkedText } from './marked-text';
+import { overviewGroups } from './overview-groups';
 import { SelectedJob } from './selected-job';
 import { StatusStepper } from './status-stepper';
+import { Highlight, highlightText } from './text-highlight';
+import { injectYearsExperience } from './years-experience';
+
+/** Of a mark, so a rounding error doesn't count as cut off. */
+const FULLY_VISIBLE = 0.99;
 
 @Component({
   selector: 'section[app-job-details]',
-  imports: [DescriptionText, EmptyState, Icon, StatusStepper],
+  imports: [DescriptionText, EmptyState, Icon, JobOverview, MarkedText, StatusStepper],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (shown(); as shown) {
       <header>
         <div class="title-row">
-          <h2>{{ shown.title }}</h2>
+          <div class="heading">
+            <h2><app-marked-text [parts]="highlighted().title" /></h2>
+            @for (kind of shown.jobKinds; track kind) {
+              <span class="badge-neutral job-kind">{{ jobKindLabels[kind] }}</span>
+            }
+          </div>
           <div class="reactions">
             <button
               class="btn-soft heart"
@@ -97,6 +121,15 @@ import { StatusStepper } from './status-stepper';
         ></div>
       </section>
 
+      @if (overview().length > 0) {
+        <section
+          app-job-overview
+          [groups]="overview()"
+          [highlight]="highlight()"
+          (highlightChange)="show($event)"
+        ></section>
+      }
+
       <section
         class="description"
         aria-labelledby="description-title"
@@ -114,8 +147,8 @@ import { StatusStepper } from './status-stepper';
           }
         </div>
         @if (detail(); as detail) {
-          @if (description(); as text) {
-            <app-description-text [text]="text" />
+          @if (description()) {
+            <app-description-text [blocks]="highlighted().blocks" />
           } @else if (detail.descriptionError) {
             <p>
               Beschreibung konnte nicht geladen werden <span class="dot">·</span>
@@ -167,16 +200,28 @@ import { StatusStepper } from './status-stepper';
       gap: var(--space-3) var(--space-4);
     }
 
-    h2 {
+    .heading {
       flex: 1 1 300px;
       min-width: 0;
       font-size: var(--text-4xl);
       line-height: 1.15;
-      letter-spacing: -0.01em;
       text-wrap: balance;
       /* A word wider than the panel hyphenates, or breaks as a last resort. */
       hyphens: auto;
       overflow-wrap: break-word;
+    }
+
+    /* Inline, so the tags follow the last word of a title that wraps. */
+    h2 {
+      display: inline;
+      font-size: inherit;
+      line-height: inherit;
+      letter-spacing: -0.01em;
+    }
+
+    .job-kind {
+      margin-left: var(--space-2);
+      vertical-align: middle;
     }
 
     .dot {
@@ -287,7 +332,7 @@ import { StatusStepper } from './status-stepper';
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--space-1-2) var(--space-1-2);
+      gap: var(--space-1-5);
       color: var(--text-muted);
       font-size: var(--text-base);
     }
@@ -364,9 +409,17 @@ import { StatusStepper } from './status-stepper';
     }
 
     .description {
+      /* 24px below the status instead of the 40px between the other sections */
+      margin-top: calc(var(--space-6) - var(--space-10));
       display: flex;
       flex-direction: column;
       gap: var(--space-5);
+    }
+
+    /* 32px around the overview */
+    section[app-job-overview],
+    section[app-job-overview] + .description {
+      margin-top: calc(var(--space-8) - var(--space-10));
     }
 
     .description p {
@@ -414,6 +467,8 @@ import { StatusStepper } from './status-stepper';
   `,
 })
 export class JobDetails {
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly injector = inject(Injector);
   private readonly status = inject(StatusService);
   protected readonly selectedJob = inject(SelectedJob);
   protected readonly changes = inject(JobChanges);
@@ -440,6 +495,8 @@ export class JobDetails {
     return job && this.changes.apply(job);
   });
 
+  protected readonly jobKindLabels = JOB_KIND_LABELS;
+
   protected readonly hasNoJobs = computed(() => this.status.status()?.counts.ALL === 0);
 
   protected readonly mainPosting = computed(() =>
@@ -452,6 +509,34 @@ export class JobDetails {
     return main ? SOURCE_LABELS[main.source] : '';
   });
 
+  private readonly yearsExperience = injectYearsExperience();
+  private readonly blocks = computed(() => parseDescription(this.description() ?? ''));
+
+  /** What the picked chip of the overview marks in the text, until another job is selected. */
+  protected readonly highlight = linkedSignal<number | null, Highlight | null>({
+    source: this.selectedJob.id,
+    computation: () => null,
+  });
+
+  protected readonly highlighted = computed(() =>
+    highlightText(this.shown()?.title ?? '', this.blocks(), this.highlight()),
+  );
+
+  /** Empty until the job is opened, the list knows neither its skills nor its text. */
+  protected readonly overview = computed(() => {
+    const detail = this.detail();
+    if (!detail) {
+      return [];
+    }
+    return overviewGroups({
+      facts: cardFacts(detail.facts, this.yearsExperience()),
+      skills: detail.mentionedSkills,
+      sourceLabel: this.mainSourceLabel(),
+      title: detail.title,
+      blocks: this.blocks(),
+    });
+  });
+
   protected readonly locationLabel = computed(() => {
     const shown = this.shown();
     return shown ? formatLocation(shown) : null;
@@ -461,6 +546,28 @@ export class JobDetails {
     const publishedAt = this.shown()?.publishedAt;
     return publishedAt ? formatPublishedAt(publishedAt, new Date()) : null;
   });
+
+  protected show(highlight: Highlight | null): void {
+    this.highlight.set(highlight);
+    if (highlight) {
+      afterNextRender({ read: () => this.scrollToMarks() }, { injector: this.injector });
+    }
+  }
+
+  /** Only if none is on screen, and only as far as needed, so the chips stay in view if possible. */
+  private scrollToMarks(): void {
+    const marks = [...this.element.querySelectorAll('mark')];
+    // Knows what is on screen whether the panel or the page scrolls, and at any zoom.
+    const observer = new IntersectionObserver((entries) => {
+      observer.disconnect();
+      if (entries.some((entry) => entry.intersectionRatio >= FULLY_VISIBLE)) {
+        return;
+      }
+      const isMotionReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      marks[0].scrollIntoView({ block: 'nearest', behavior: isMotionReduced ? 'auto' : 'smooth' });
+    });
+    marks.forEach((mark) => observer.observe(mark));
+  }
 
   protected sourceLabel(source: SourceType): string {
     return SOURCE_LABELS[source];

@@ -151,8 +151,10 @@ function withSelectedValue(options: string[], picked: string | null): string[] {
     /* The arrow is two triangles, the native one can't be colored. */
     select {
       --arrow: var(--text-dim);
-      width: 180px;
-      max-width: 100%;
+      /* Shrinks before the sort switch wraps to a second row. */
+      flex: 1 1 112px;
+      min-width: 0;
+      max-width: 180px;
       height: 32px;
       text-overflow: ellipsis;
       padding: 0 var(--space-8) 0 var(--space-3);

@@ -17,6 +17,7 @@ function job(overrides: Partial<JobSummary> = {}): JobSummary {
     isSeen: false,
     isOnline: true,
     isTemporaryAgencyWork: false,
+    jobKinds: [],
     facts: [],
     ...overrides,
   };
@@ -112,6 +113,18 @@ describe('JobCard', () => {
   it('marks new jobs', async () => {
     expect(text(await render(job()))).not.toContain('NEU');
     expect(text(await render(job({ isNew: true })))).toContain('NEU');
+  });
+
+  it('tags the kind of job beside the title, a normal one gets no tag', async () => {
+    const tags = (element: HTMLElement) =>
+      [...element.querySelectorAll('.title-row .badge')].map((tag) => tag.textContent?.trim());
+
+    expect(tags(await render(job()))).toEqual([]);
+    expect(tags(await render(job({ jobKinds: ['APPRENTICESHIP'] })))).toEqual(['Ausbildung']);
+    expect(tags(await render(job({ jobKinds: ['SELF_EMPLOYED'] })))).toEqual(['Selbstständig']);
+    expect(
+      tags(await render(job({ isNew: true, jobKinds: ['INTERNSHIP', 'WORKING_STUDENT'] }))),
+    ).toEqual(['NEU', 'Praktikum', 'Werkstudent']);
   });
 
   it('marks temporary agency work with an explaining tooltip', async () => {

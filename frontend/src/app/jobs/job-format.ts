@@ -1,4 +1,12 @@
+import { JobKind } from './job-types';
 import { SourceType } from '../status/status-types';
+
+export const JOB_KIND_LABELS: Record<JobKind, string> = {
+  APPRENTICESHIP: 'Ausbildung',
+  INTERNSHIP: 'Praktikum',
+  WORKING_STUDENT: 'Werkstudent',
+  SELF_EMPLOYED: 'Selbstständig',
+};
 
 export const SOURCE_LABELS: Record<SourceType, string> = {
   ARBEITSAGENTUR: 'Arbeitsagentur',

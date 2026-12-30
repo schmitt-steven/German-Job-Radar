@@ -16,9 +16,8 @@ import {
   toObservable,
   toSignal,
 } from '@angular/core/rxjs-interop';
-import { catchError, debounce, filter, map, of, pairwise, timer } from 'rxjs';
+import { debounce, filter, map, of, pairwise, timer } from 'rxjs';
 import { finishedRun } from '../status/finished-run';
-import { ProfileService } from '../settings/profile-service';
 import { StatusService } from '../status/status-service';
 import { JobView } from '../status/status-types';
 import { EmptyState } from './empty-state';
@@ -27,6 +26,7 @@ import { JobToolbar } from './job-toolbar';
 import { ListScrollBar } from './list-scroll-bar';
 import { JobChanges } from './job-changes';
 import { SelectedJob } from './selected-job';
+import { injectYearsExperience } from './years-experience';
 
 export const QUERY_DEBOUNCE_MS = 300;
 
@@ -173,16 +173,7 @@ export class JobList {
   protected readonly selectedJob = inject(SelectedJob);
   protected readonly changes = inject(JobChanges);
 
-  /** Only words the reason of a conflict, so without it the list still works. */
-  protected readonly yearsExperience = toSignal(
-    inject(ProfileService)
-      .getProfile()
-      .pipe(
-        map((profile) => profile.yearsExperience),
-        catchError(() => of(null)),
-      ),
-    { initialValue: null },
-  );
+  protected readonly yearsExperience = injectYearsExperience();
 
   readonly currentView = injectJobView();
   readonly title = computed(() => TITLES[this.currentView()]);

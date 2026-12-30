@@ -1,7 +1,7 @@
 import { Component, ChangeDetectionStrategy, input, computed, output } from '@angular/core';
 import { JobStatus, JobSummary, Reaction } from './job-types';
 import { Icon } from '../icons/icon';
-import { formatLocation, formatPublishedAt } from './job-format';
+import { JOB_KIND_LABELS, formatLocation, formatPublishedAt } from './job-format';
 import { cardFacts } from './job-facts';
 
 interface StatusTag {
@@ -36,6 +36,9 @@ const STATUS_TAGS: Record<JobStatus, StatusTag | null> = {
         }
         @if (statusTag(); as status) {
           <span class="badge badge-tag" [class]="'status-' + status.kind">{{ status.label }}</span>
+        }
+        @for (kind of job().jobKinds; track kind) {
+          <span class="badge badge-neutral">{{ jobKindLabels[kind] }}</span>
         }
         @if (job().isTemporaryAgencyWork) {
           <span
@@ -371,6 +374,8 @@ export class JobCard {
   readonly yearsExperience = input<number | null>(null);
   readonly selected = output<void>();
   readonly reactionToggled = output<Reaction>();
+
+  protected readonly jobKindLabels = JOB_KIND_LABELS;
 
   readonly statusTag = computed(() => STATUS_TAGS[this.job().status]);
   readonly facts = computed(() => cardFacts(this.job().facts, this.yearsExperience()));

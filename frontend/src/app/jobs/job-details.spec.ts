@@ -6,11 +6,13 @@ import {
   provideHttpClientTesting,
 } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
+import { of } from 'rxjs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ProfileService } from '../settings/profile-service';
 import { StatusService } from '../status/status-service';
 import { JobView, Status } from '../status/status-types';
 import { JobDetails } from './job-details';
-import { JobDetail, JobPosting, JobSummary } from './job-types';
+import { JobDetail, JobFact, JobPosting, JobSummary } from './job-types';
 import { SelectedJob } from './selected-job';
 
 function posting(overrides: Partial<JobPosting> = {}): JobPosting {
@@ -46,7 +48,9 @@ function detail(overrides: Partial<JobDetail> = {}): JobDetail {
     isSeen: true,
     isOnline: true,
     isTemporaryAgencyWork: false,
+    jobKinds: [],
     facts: [],
+    mentionedSkills: [],
     descriptionError: null,
     postings: [posting()],
     ...overrides,
@@ -78,6 +82,10 @@ describe('JobDetails', () => {
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: StatusService, useValue: { status: status.asReadonly(), refresh, adjustCount } },
+        {
+          provide: ProfileService,
+          useValue: { getProfile: () => of({ yearsExperience: 3 }) },
+        },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -90,7 +98,8 @@ describe('JobDetails', () => {
 
   /** What the list knows of the job. */
   function summary(overrides: Partial<JobSummary> = {}): JobSummary {
-    const { descriptionError, postings, ...rest } = detail();
+    const { mentionedSkills, descriptionError, postings, ...rest } = detail();
+    void mentionedSkills;
     void descriptionError;
     void postings;
     return { ...rest, ...overrides };
@@ -203,6 +212,14 @@ describe('JobDetails', () => {
     expect(element.querySelector('.badge-outline')).toBeNull();
   });
 
+  it('tags the kind of job beside the title', async () => {
+    await open(detail({ jobKinds: ['INTERNSHIP', 'WORKING_STUDENT'] }));
+
+    const tags = [...element.querySelectorAll('.heading .job-kind')];
+    expect(tags.map((tag) => tag.textContent)).toEqual(['Praktikum', 'Werkstudent']);
+    expect(element.querySelector('h2')?.textContent).toBe('Java-Entwickler');
+  });
+
   it('marks temporary agency work', async () => {
     await open(detail({ isTemporaryAgencyWork: true }));
 
@@ -258,6 +275,154 @@ describe('JobDetails', () => {
     await fixture.whenStable();
 
     expect(element.textContent).toContain('Du programmierst Java.');
+  });
+
+  describe('overview', () => {
+    const EXPERIENCE: JobFact = {
+      type: 'EXPERIENCE',
+      value: 'SEVERAL_YEARS',
+      amount: 5,
+      amountTo: null,
+      isConflict: true,
+      evidence: 'Mindestens 5 Jahre Erfahrung mit Java',
+    };
+    const BEGINNER_FRIENDLY: JobFact = {
+      type: 'BEGINNER_FRIENDLY',
+      value: null,
+      amount: null,
+      amountTo: null,
+      isConflict: false,
+      evidence: 'Junior Java-Entwickler',
+    };
+    const FULL_TIME: JobFact = {
+      type: 'WORKING_TIME',
+      value: 'FULL_TIME',
+      amount: null,
+      amountTo: null,
+      isConflict: false,
+      evidence: null,
+    };
+    const description = '- Mindestens **5 Jahre** Erfahrung mit Java\n- Kein JavaScript';
+
+    /** How much of each mark is on screen, for the IntersectionObserver jsdom doesn't have. */
+    let visibleRatio: number;
+    const scrollIntoView = vi.fn();
+
+    beforeEach(() => {
+      visibleRatio = 1;
+      scrollIntoView.mockReset();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      vi.stubGlobal('matchMedia', () => ({ matches: false }));
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(private readonly callback: (entries: unknown[]) => void) {}
+          observe(): void {
+            queueMicrotask(() => this.callback([{ intersectionRatio: visibleRatio }]));
+          }
+          disconnect(): void {}
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    });
+
+    const panel = () => element.querySelector('[app-job-overview]');
+    const marks = () => [...element.querySelectorAll('mark')].map((mark) => mark.textContent);
+
+    async function clickChip(label: string): Promise<void> {
+      const chips = [...element.querySelectorAll<HTMLButtonElement>('[app-job-overview] button')];
+      chips.find((chip) => chip.textContent?.includes(label))!.click();
+      await fixture.whenStable();
+    }
+
+    it('sits between the status and the description', async () => {
+      await open(detail({ mentionedSkills: ['Java'] }));
+
+      expect(panel()?.previousElementSibling?.classList).toContain('status');
+      expect(panel()?.nextElementSibling?.classList).toContain('description');
+    });
+
+    it('is left out with nothing to show', async () => {
+      await open(detail({ facts: [FULL_TIME] }));
+
+      expect(panel()).toBeNull();
+    });
+
+    it("compares with the profile's years", async () => {
+      await open(detail({ facts: [EXPERIENCE], postings: [posting({ description })] }));
+
+      expect(panel()?.querySelector('.conflict .chip')?.getAttribute('title')).toBe(
+        'Verlangt 5+ Jahre, du hast 3',
+      );
+    });
+
+    it('marks the sentence of a fact across bold text', async () => {
+      await open(detail({ facts: [EXPERIENCE], postings: [posting({ description })] }));
+
+      await clickChip('5+ Jahre Erfahrung');
+
+      expect(marks()).toEqual(['Mindestens ', '5 Jahre', ' Erfahrung mit Java']);
+    });
+
+    it('marks every whole-word mention of a skill, in the title too', async () => {
+      await open(detail({ mentionedSkills: ['Java'], postings: [posting({ description })] }));
+
+      await clickChip('Java');
+
+      expect(marks()).toEqual(['Java', 'Java']);
+      expect(element.querySelector('h2 mark')).not.toBeNull();
+      expect(element.querySelector('h2')?.textContent).toBe('Java-Entwickler');
+    });
+
+    it('marks the title a fact was found in', async () => {
+      await open(detail({ title: 'Junior Java-Entwickler', facts: [BEGINNER_FRIENDLY] }));
+
+      await clickChip('Einsteigerfreundlich');
+
+      expect(marks()).toEqual(['Junior Java-Entwickler']);
+    });
+
+    it('clears the marks with Esc and when another job is selected', async () => {
+      await open(detail({ mentionedSkills: ['Java'] }));
+      await clickChip('Java');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await fixture.whenStable();
+      expect(marks()).toEqual([]);
+
+      await clickChip('Java');
+      expect(marks()).not.toEqual([]);
+      await open(detail({ id: 2, mentionedSkills: ['Java'] }));
+      expect(marks()).toEqual([]);
+    });
+
+    it('scrolls only if no mark is on screen', async () => {
+      await open(detail({ mentionedSkills: ['Java', 'Entwickler'] }));
+
+      await clickChip('Java');
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      visibleRatio = 0;
+      await clickChip('Entwickler');
+      await vi.waitFor(() =>
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' }),
+      );
+    });
+
+    it('jumps instead of scrolling smoothly with reduced motion', async () => {
+      vi.stubGlobal('matchMedia', () => ({ matches: true }));
+      visibleRatio = 0;
+      await open(detail({ mentionedSkills: ['Java'] }));
+
+      await clickChip('Java');
+
+      await vi.waitFor(() =>
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' }),
+      );
+    });
   });
 
   describe('reactions', () => {

@@ -1,21 +1,24 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { parseDescription } from './description-format';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { DescriptionBlock } from './description-format';
+import { MarkedText } from './marked-text';
+import { MarkedSpan } from './text-highlight';
 
 @Component({
   selector: 'app-description-text',
-  imports: [NgTemplateOutlet],
+  imports: [MarkedText, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ng-template #inline let-spans>
       @for (span of spans; track $index) {
         @if (span.href) {
-          <a [href]="span.href" target="_blank" rel="noopener noreferrer">{{ span.text }}</a>
+          <a [href]="span.href" target="_blank" rel="noopener noreferrer"
+            ><app-marked-text [parts]="span.parts"
+          /></a>
         } @else if (span.isBold) {
-          <strong>{{ span.text }}</strong>
+          <strong><app-marked-text [parts]="span.parts" /></strong>
         } @else {
-          <!-- No whitespace around the text, it would show next to bold and links. -->
-          <ng-container>{{ span.text }}</ng-container>
+          <app-marked-text [parts]="span.parts" />
         }
       }
     </ng-template>
@@ -56,7 +59,7 @@ import { parseDescription } from './description-format';
       gap: var(--space-4);
       font-size: var(--text-md);
       line-height: 1.7;
-      color: var(--text-secondary);
+      color: var(--text);
     }
 
     p,
@@ -69,38 +72,27 @@ import { parseDescription } from './description-format';
       white-space: pre-line;
     }
 
+    /* Always the UI font, the display font is only for the app's own headings. */
     h4 {
+      margin-top: var(--space-2);
       color: var(--text-strong);
+      font-family: var(--font-ui);
+      font-size: var(--text-lg);
+      font-weight: 600;
       line-height: 1.3;
+    }
+
+    h4:first-child {
+      margin-top: 0;
     }
 
     /* Only real Markdown headings get a size, a detected subheading may be wrong. */
     h4.subheading {
-      margin-top: var(--space-2);
       font-size: inherit;
-      font-weight: 600;
     }
 
     h4.level-1 {
-      font-family: var(--font-display);
-      font-size: var(--text-2xl);
-      font-weight: 400;
-    }
-
-    h4.level-2 {
-      margin-top: var(--space-2);
-      font-family: var(--font-display);
       font-size: var(--text-xl);
-      font-weight: 400;
-    }
-
-    h4.level-3,
-    h4.level-4,
-    h4.level-5,
-    h4.level-6 {
-      margin-top: var(--space-2);
-      font-size: var(--text-lg);
-      font-weight: 600;
     }
 
     ul {
@@ -117,7 +109,7 @@ import { parseDescription } from './description-format';
 
     strong {
       font-weight: 600;
-      color: var(--text);
+      color: var(--text-strong);
     }
 
     a {
@@ -126,7 +118,5 @@ import { parseDescription } from './description-format';
   `,
 })
 export class DescriptionText {
-  readonly text = input.required<string>();
-
-  protected readonly blocks = computed(() => parseDescription(this.text()));
+  readonly blocks = input.required<DescriptionBlock<MarkedSpan>[]>();
 }

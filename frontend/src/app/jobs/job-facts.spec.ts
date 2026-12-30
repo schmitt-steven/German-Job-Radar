@@ -61,6 +61,12 @@ describe('cardFacts', () => {
     expect(cardFacts([fact], years)[0].conflictReason).toBe(reason);
   });
 
+  it('passes on the sentence of a fact, null for one from a field', () => {
+    const facts = cardFacts([SHIFT_WORK, { ...HOME_OFFICE, evidence: 'Homeoffice möglich' }], null);
+
+    expect(facts.map((fact) => fact.evidence)).toEqual([null, 'Homeoffice möglich']);
+  });
+
   it('has no reason without a conflict', () => {
     expect(cardFacts([SEVERAL_YEARS], 5)[0].conflictReason).toBeNull();
   });

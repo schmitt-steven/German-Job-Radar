@@ -29,6 +29,7 @@ function job(id: number, title: string): JobSummary {
     isSeen: false,
     isOnline: true,
     isTemporaryAgencyWork: false,
+    jobKinds: [],
     facts: [],
   };
 }
