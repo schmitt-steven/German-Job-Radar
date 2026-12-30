@@ -9,7 +9,7 @@ import io.github.schmittsteven.germanjobradar.facts.JobKindTag;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
 import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 
-/** The fields of {@link JobSummaryResponse} plus the postings. */
+/** The fields of {@link JobSummaryResponse} plus the postings and the profile skills the main one mentions. */
 public record JobDetailResponse(
     long id,
     String title,
@@ -26,16 +26,18 @@ public record JobDetailResponse(
     boolean isTemporaryAgencyWork,
     List<JobKindTag> jobKinds,
     List<JobFactResponse> facts,
+    List<String> mentionedSkills,
     @Nullable String descriptionError,
     List<JobPostingResponse> postings) {
 
-    public static JobDetailResponse from(Job job, boolean isNew, @Nullable GeoPoint origin, List<JobFactResponse> facts) {
-        return from(job, isNew, origin, facts, null);
+    public static JobDetailResponse from(Job job, boolean isNew, @Nullable GeoPoint origin, List<JobFactResponse> facts,
+            List<String> mentionedSkills) {
+        return from(job, isNew, origin, facts, mentionedSkills, null);
     }
 
     /** {@code descriptionError} is only set by opening the job. */
     public static JobDetailResponse from(Job job, boolean isNew, @Nullable GeoPoint origin, List<JobFactResponse> facts,
-            @Nullable String descriptionError) {
+            List<String> mentionedSkills, @Nullable String descriptionError) {
         JobSummaryResponse summary = JobSummaryResponse.from(job, isNew, origin, facts);
         JobPosting mainPosting = job.getMainPosting();
         List<JobPostingResponse> postings = job.getPostings().stream()
@@ -57,6 +59,7 @@ public record JobDetailResponse(
                 summary.isTemporaryAgencyWork(),
                 summary.jobKinds(),
                 summary.facts(),
+                mentionedSkills,
                 descriptionError,
                 postings);
     }

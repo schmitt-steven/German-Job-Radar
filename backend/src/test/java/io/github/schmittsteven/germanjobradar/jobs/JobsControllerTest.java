@@ -30,6 +30,8 @@ import io.github.schmittsteven.germanjobradar.facts.FactType;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
 import io.github.schmittsteven.germanjobradar.places.GeoPoint;
+import io.github.schmittsteven.germanjobradar.profile.Skill;
+import io.github.schmittsteven.germanjobradar.profile.SkillLevel;
 import io.github.schmittsteven.germanjobradar.profile.UserProfile;
 import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
 import io.github.schmittsteven.germanjobradar.web.ApiExceptionHandler;
@@ -72,6 +74,26 @@ class JobsControllerTest {
                 .andExpect(jsonPath("$.facts[0].amount").value(3.0))
                 .andExpect(jsonPath("$.facts[0].isConflict").value(true))
                 .andExpect(jsonPath("$.facts[0].evidence").value("Mindestens 3 Jahre"));
+    }
+
+    @Test
+    void getAndOpenJobReturnTheProfileSkillsItsMainPostingMentions() throws Exception {
+        UserProfile profile = new UserProfile();
+        profile.setSkills(List.of(new Skill("Beschreibung", SkillLevel.BASICS), new Skill("Other", SkillLevel.EXPERT),
+                new Skill("Main", SkillLevel.BASICS)));
+        when(profiles.get()).thenReturn(profile);
+        Job job = job();
+        when(repository.findById(42)).thenReturn(Optional.of(job));
+        when(opener.open(job)).thenReturn(new OpenedJob(job, null));
+
+        for (var request : List.of(get("/api/jobs/42"), post("/api/jobs/42/open"))) {
+            mvc.perform(request)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.mentionedSkills.length()").value(2))
+                    .andExpect(jsonPath("$.mentionedSkills[0]").value("Main"))
+                    .andExpect(jsonPath("$.mentionedSkills[1]").value("Beschreibung"));
+        }
+        patchJob(42, "{\"reaction\": \"HEARTED\"}").andExpect(jsonPath("$.mentionedSkills").doesNotExist());
     }
 
     @Test

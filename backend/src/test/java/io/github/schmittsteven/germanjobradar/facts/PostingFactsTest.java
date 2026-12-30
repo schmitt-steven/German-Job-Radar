@@ -198,9 +198,24 @@ class PostingFactsTest {
     void theHomeOfficeFieldWinsUnlessTheTextSaysMore() {
         SourceFacts half = new SourceFacts(null, null, null, null, true, 50, Set.of(), false);
 
-        assertThat(find(FactType.HOME_OFFICE, posting("Koch", "- Homeoffice möglich", half)))
-                .contains(new PostingFact(FactType.HOME_OFFICE, "POSSIBLE", null, null, null));
+        SourceFacts full = new SourceFacts(null, null, null, null, true, 100, Set.of(), false);
+
         assertThat(find(FactType.HOME_OFFICE, posting("Koch", "- 100 % Homeoffice", half)))
+                .contains(new PostingFact(FactType.HOME_OFFICE, "FULL", null, null, "100 % Homeoffice"));
+        assertThat(find(FactType.HOME_OFFICE, posting("Koch", "- Homeoffice möglich", full)))
+                .contains(new PostingFact(FactType.HOME_OFFICE, "FULL", null, null, null));
+        assertThat(find(FactType.HOME_OFFICE, posting("Koch", "- Obstkorb", half)))
+                .contains(new PostingFact(FactType.HOME_OFFICE, "POSSIBLE", null, null, null));
+    }
+
+    @Test
+    void homeOfficeKeepsTheSentenceIfFieldAndTextSayTheSame() {
+        SourceFacts half = new SourceFacts(null, null, null, null, true, 50, Set.of(), false);
+        SourceFacts full = new SourceFacts(null, null, null, null, true, 100, Set.of(), false);
+
+        assertThat(find(FactType.HOME_OFFICE, posting("Koch", "- Homeoffice möglich", half)))
+                .contains(new PostingFact(FactType.HOME_OFFICE, "POSSIBLE", null, null, "Homeoffice möglich"));
+        assertThat(find(FactType.HOME_OFFICE, posting("Koch", "- 100 % Homeoffice", full)))
                 .contains(new PostingFact(FactType.HOME_OFFICE, "FULL", null, null, "100 % Homeoffice"));
     }
 

@@ -30,7 +30,7 @@ public class PostingFactsUpdater {
         this.facts = facts;
     }
 
-    // At app start, so changed rules apply at once. Before the relevance, which will read the experience.
+    // At app start, so changed rules apply at once. Before the relevance, which reads the experience.
     @Order(0)
     @EventListener(ApplicationReadyEvent.class)
     void updateAllAtStart() {

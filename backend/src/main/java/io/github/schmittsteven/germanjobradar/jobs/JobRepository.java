@@ -58,7 +58,7 @@ public class JobRepository {
             + MAIN_POSTING_ID + "\n";
 
     private static final String MAIN_POSTING_TEXTS =
-            "SELECT job.id, job.relevance_points, main_posting.title, main_posting.description "
+            "SELECT job.id, main_posting.id AS posting_id, job.relevance_points, main_posting.title, main_posting.description "
             + "FROM job JOIN job_posting main_posting ON main_posting.id = " + MAIN_POSTING_ID;
 
     private static final Collator GERMAN_ORDER = Collator.getInstance(Locale.GERMAN);
@@ -509,8 +509,8 @@ public class JobRepository {
     }
 
     private static MainPostingText mapMainPostingText(ResultSet rs) throws SQLException {
-        return new MainPostingText(rs.getLong("id"), rs.getInt("relevance_points"), rs.getString("title"),
-                rs.getString("description"));
+        return new MainPostingText(rs.getLong("id"), rs.getLong("posting_id"), rs.getInt("relevance_points"),
+                rs.getString("title"), rs.getString("description"));
     }
 
     private static Job mapJob(ResultSet rs, List<JobPosting> postings) throws SQLException {

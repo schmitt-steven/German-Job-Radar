@@ -6,6 +6,8 @@ import java.util.Locale;
 
 import org.jspecify.annotations.Nullable;
 
+import io.github.schmittsteven.germanjobradar.facts.PostingFact;
+
 /**
  * The relevance points of a posting. Built once per profile, then reused for every job. 
  * The sum of independent parts, so later signals can join as parts of their own.
@@ -17,6 +19,8 @@ public final class RelevanceCalculator {
     static final int LEVEL_IN_TITLE = 1;
     static final int FAR_LEVEL_IN_TITLE = -2;
     static final int SKILL_IN_DESCRIPTION = 1;
+    static final int MISSING_YEAR = -1;
+    static final int MAX_MISSING_YEARS = 3;
 
     private final List<WordMatcher> searchTerms;
     private final List<WordMatcher> skills;
@@ -24,15 +28,25 @@ public final class RelevanceCalculator {
     @Nullable
     private final PostingLevel level;
 
+    @Nullable
+    private final Integer yearsExperience;
+
     public RelevanceCalculator(RelevanceInputs inputs) {
         searchTerms = inputs.searchTerms().stream().map(WordMatcher::new).toList();
         skills = inputs.skills().stream().map(WordMatcher::new).toList();
         level = PostingLevel.of(inputs.level());
+        yearsExperience = inputs.yearsExperience();
     }
 
-    public int points(String title, @Nullable String description) {
+    public int points(String title, @Nullable String description, List<PostingFact> facts) {
         String lowercasedTitle = title == null ? "" : title.toLowerCase(Locale.ROOT);
-        return titlePoints(lowercasedTitle) + descriptionPoints(description);
+        return titlePoints(lowercasedTitle) + descriptionPoints(description) + experiencePoints(facts);
+    }
+
+    // Scaled, since most postings ask a beginner for some experience, and one year short is no reason to sink like five.
+    private int experiencePoints(List<PostingFact> facts) {
+        double missingYears = facts.stream().mapToDouble(fact -> fact.missingYears(yearsExperience)).max().orElse(0);
+        return MISSING_YEAR * (int) Math.min(MAX_MISSING_YEARS, Math.ceil(missingYears));
     }
 
     private int titlePoints(String title) {

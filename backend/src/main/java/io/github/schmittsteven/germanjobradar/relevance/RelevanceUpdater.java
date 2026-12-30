@@ -13,6 +13,8 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.github.schmittsteven.germanjobradar.facts.PostingFact;
+import io.github.schmittsteven.germanjobradar.facts.PostingFactRepository;
 import io.github.schmittsteven.germanjobradar.jobs.JobRepository;
 import io.github.schmittsteven.germanjobradar.jobs.MainPostingText;
 import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
@@ -25,10 +27,12 @@ public class RelevanceUpdater {
 
     private final JobRepository jobs;
     private final UserProfileRepository profiles;
+    private final PostingFactRepository facts;
 
-    public RelevanceUpdater(JobRepository jobs, UserProfileRepository profiles) {
+    public RelevanceUpdater(JobRepository jobs, UserProfileRepository profiles, PostingFactRepository facts) {
         this.jobs = jobs;
         this.profiles = profiles;
+        this.facts = facts;
     }
 
     // At app start, which also fills new columns and applies changed rules.
@@ -44,20 +48,22 @@ public class RelevanceUpdater {
     /** Recomputes every job, returns how many changed. */
     @Transactional
     public int updateAll() {
-        return update(jobs.findMainPostingTexts());
+        return update(jobs.findMainPostingTexts(), facts.findAll());
     }
 
     /** Recomputes the jobs these postings belong to, returns how many changed. */
     @Transactional
     public int updateJobsOfPostings(Collection<Long> postingIds) {
-        return update(jobs.findMainPostingTextsOfPostings(postingIds));
+        List<MainPostingText> texts = jobs.findMainPostingTextsOfPostings(postingIds);
+        return update(texts, facts.findByPostingIds(texts.stream().map(MainPostingText::postingId).toList()));
     }
 
-    private int update(List<MainPostingText> texts) {
+    private int update(List<MainPostingText> texts, Map<Long, List<PostingFact>> factsByPostingId) {
         RelevanceCalculator calculator = new RelevanceCalculator(RelevanceInputs.of(profiles.get()));
         Map<Long, Integer> changed = new HashMap<>();
         for (MainPostingText text : texts) {
-            int points = calculator.points(text.title(), text.description());
+            int points = calculator.points(text.title(), text.description(),
+                    factsByPostingId.getOrDefault(text.postingId(), List.of()));
             if (points != text.relevancePoints()) {
                 changed.put(text.jobId(), points);
             }

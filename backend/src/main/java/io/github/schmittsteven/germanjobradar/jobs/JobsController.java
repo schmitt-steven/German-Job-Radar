@@ -19,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceType;
 import io.github.schmittsteven.germanjobradar.places.GeoPoint;
 import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
+import io.github.schmittsteven.germanjobradar.relevance.MentionedSkills;
 import io.github.schmittsteven.germanjobradar.web.NotFoundException;
 
 @RestController
@@ -57,14 +58,14 @@ public class JobsController {
     @GetMapping("/api/jobs/{id}")
     public JobDetailResponse getJob(@PathVariable long id) {
         Job job = findJob(id);
-        return JobDetailResponse.from(job, jobRepository.isNew(id), origin(), facts(job));
+        return JobDetailResponse.from(job, jobRepository.isNew(id), origin(), facts(job), mentionedSkills(job));
     }
 
     @PostMapping("/api/jobs/{id}/open")
     public JobDetailResponse openJob(@PathVariable long id) {
         OpenedJob opened = jobOpener.open(findJob(id));
         return JobDetailResponse.from(opened.job(), jobRepository.isNew(id), origin(), facts(opened.job()),
-                opened.descriptionError());
+                mentionedSkills(opened.job()), opened.descriptionError());
     }
 
     @PatchMapping("/api/jobs/{id}")
@@ -92,6 +93,11 @@ public class JobsController {
 
     private List<JobFactResponse> facts(Job job) {
         return jobRepository.findFacts(job, yearsExperience());
+    }
+
+    private List<String> mentionedSkills(Job job) {
+        JobPosting mainPosting = job.getMainPosting();
+        return MentionedSkills.of(userProfileRepository.get().getSkills(), mainPosting.title(), mainPosting.description());
     }
 
     private @Nullable Integer yearsExperience() {

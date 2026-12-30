@@ -60,11 +60,11 @@ public final class PostingFacts {
         return tags.contains(JobKindTag.APPRENTICESHIP) || tags.contains(JobKindTag.INTERNSHIP);
     }
 
-    // The field wins unless the text offers more.
+    // The field wins unless the text offers more. If both say the same, the text adds the sentence.
     private static Optional<PostingFact> homeOffice(SourceFacts fields, List<Statement> statements) {
         HomeOffice field = homeOfficeField(fields);
         return HomeOfficeOffer.findIn(statements)
-                .filter(text -> field == null || text.homeOffice().compareTo(field) > 0)
+                .filter(text -> field == null || text.homeOffice().compareTo(field) >= 0)
                 .map(text -> PostingFact.ofText(FactType.HOME_OFFICE, text.homeOffice(), null, text.evidence()))
                 .or(() -> Optional.ofNullable(field).map(found -> PostingFact.ofField(FactType.HOME_OFFICE, found)));
     }

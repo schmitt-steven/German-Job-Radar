@@ -15,14 +15,16 @@ import io.github.schmittsteven.germanjobradar.profile.UserProfile;
  * The parts of the profile the relevance reads, lowercased, distinct and sorted,
  * so two profiles that differ only in order, case or skill level are equal.
  */
-public record RelevanceInputs(List<String> searchTerms, List<String> skills, @Nullable CareerLevel level) {
+public record RelevanceInputs(List<String> searchTerms, List<String> skills, @Nullable CareerLevel level,
+        @Nullable Integer yearsExperience) {
 
     public static RelevanceInputs of(UserProfile profile) {
         List<String> skills = profile.getSkills().stream()
                 .filter(skill -> skill.level() != SkillLevel.MISSING)
                 .map(Skill::name)
                 .toList();
-        return new RelevanceInputs(normalized(profile.getSearchTerms()), normalized(skills), profile.getLevel());
+        return new RelevanceInputs(normalized(profile.getSearchTerms()), normalized(skills), profile.getLevel(),
+                profile.getYearsExperience());
     }
 
     private static List<String> normalized(Collection<String> texts) {

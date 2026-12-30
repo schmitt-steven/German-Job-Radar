@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import io.github.schmittsteven.germanjobradar.facts.FactType;
+import io.github.schmittsteven.germanjobradar.facts.PostingFact;
 import io.github.schmittsteven.germanjobradar.facts.PostingFactRepository;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.jobs.Job;
@@ -35,6 +37,9 @@ class UserProfileServiceTest extends RepositoryTest {
 
     @Autowired
     private SourceConfigRepository sourceConfigs;
+
+    @Autowired
+    private PostingFactRepository facts;
 
     @Autowired
     private JdbcClient jdbc;
@@ -67,6 +72,23 @@ class UserProfileServiceTest extends RepositoryTest {
         senior.setSkills(List.of(new Skill("Java", SkillLevel.EXPERT)));
         service.save(senior);
         assertThat(relevanceOf(jobId)).isEqualTo(3 + 2 + 1);
+    }
+
+    @Test
+    void aChangeOfTheYearsOfExperienceRecomputesTheRelevance() {
+        long jobId = insertJob("Java Entwickler");
+        long postingId = jobs.findById(jobId).orElseThrow().getMainPosting().id();
+        facts.replace(postingId, List.of(new PostingFact(FactType.EXPERIENCE, "SEVERAL_YEARS", 3.0, null, "Satz")));
+
+        UserProfile beginner = javaMid();
+        beginner.setYearsExperience(0);
+        service.save(beginner);
+        assertThat(relevanceOf(jobId)).isEqualTo(3 - 3);
+
+        UserProfile experienced = javaMid();
+        experienced.setYearsExperience(2);
+        service.save(experienced);
+        assertThat(relevanceOf(jobId)).isEqualTo(3 - 1);
     }
 
     @Test

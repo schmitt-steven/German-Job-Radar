@@ -15,12 +15,20 @@ public record PostingFact(
 
     /** True if it asks for more experience than these years. Never for "erste Erfahrung", another type or no profile value. */
     public boolean isMoreExperienceThan(@Nullable Integer yearsExperience) {
+        return missingYears(yearsExperience) > 0;
+    }
+
+    /** How many years more it asks for than these, 0 if none. See {@link #isMoreExperienceThan} for what never counts. */
+    public double missingYears(@Nullable Integer yearsExperience) {
         if (type != FactType.EXPERIENCE || value == null || yearsExperience == null) {
-            return false;
+            return 0;
         }
         ExperienceNeeded needed = ExperienceNeeded.valueOf(value);
+        if (needed == ExperienceNeeded.FIRST_EXPERIENCE) {
+            return 0;
+        }
         double minYears = amount != null ? amount : needed.minYears();
-        return needed != ExperienceNeeded.FIRST_EXPERIENCE && minYears > yearsExperience;
+        return Math.max(0, minYears - yearsExperience);
     }
 
     static PostingFact ofField(FactType type, @Nullable Enum<?> value) {

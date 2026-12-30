@@ -9,6 +9,7 @@ import org.springframework.web.client.RestClientException;
 
 import io.github.schmittsteven.germanjobradar.facts.PostingFactsUpdater;
 import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
+import io.github.schmittsteven.germanjobradar.relevance.RelevanceUpdater;
 
 /** Opening a job. Queuing it for scoring follows in milestone 4. */
 @Service
@@ -17,17 +18,21 @@ public class JobOpener {
     private final JobRepository jobRepository;
     private final JobDescriptionLoader descriptionLoader;
     private final PostingFactsUpdater factsUpdater;
+    private final RelevanceUpdater relevanceUpdater;
     private final Clock clock;
 
     @Autowired
-    public JobOpener(JobRepository jobRepository, JobDescriptionLoader descriptionLoader, PostingFactsUpdater factsUpdater) {
-        this(jobRepository, descriptionLoader, factsUpdater, Clock.systemUTC());
+    public JobOpener(JobRepository jobRepository, JobDescriptionLoader descriptionLoader, PostingFactsUpdater factsUpdater,
+            RelevanceUpdater relevanceUpdater) {
+        this(jobRepository, descriptionLoader, factsUpdater, relevanceUpdater, Clock.systemUTC());
     }
 
-    JobOpener(JobRepository jobRepository, JobDescriptionLoader descriptionLoader, PostingFactsUpdater factsUpdater, Clock clock) {
+    JobOpener(JobRepository jobRepository, JobDescriptionLoader descriptionLoader, PostingFactsUpdater factsUpdater,
+            RelevanceUpdater relevanceUpdater, Clock clock) {
         this.jobRepository = jobRepository;
         this.descriptionLoader = descriptionLoader;
         this.factsUpdater = factsUpdater;
+        this.relevanceUpdater = relevanceUpdater;
         this.clock = clock;
     }
 
@@ -46,6 +51,7 @@ public class JobOpener {
             JobPosting loaded = this.descriptionLoader.load(mainPosting);
             jobRepository.updatePosting(job, loaded);
             factsUpdater.update(List.of(loaded));
+            relevanceUpdater.updateJobsOfPostings(List.of(loaded.id()));
             return new OpenedJob(job, null);
         } catch (RestClientException e) {
             return new OpenedJob(job, e.getMessage());

@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,8 +27,12 @@ import io.github.schmittsteven.germanjobradar.job_sources.JobDescriptionLoader;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfig;
 import io.github.schmittsteven.germanjobradar.job_sources.SourceConfigRepository;
 import io.github.schmittsteven.germanjobradar.persistence.RepositoryTest;
+import io.github.schmittsteven.germanjobradar.profile.UserProfile;
+import io.github.schmittsteven.germanjobradar.profile.UserProfileRepository;
+import io.github.schmittsteven.germanjobradar.relevance.RelevanceUpdater;
 
-@Import({ JobRepository.class, SourceConfigRepository.class, PostingFactRepository.class, PostingFactsUpdater.class })
+@Import({ JobRepository.class, SourceConfigRepository.class, PostingFactRepository.class, PostingFactsUpdater.class,
+        RelevanceUpdater.class, UserProfileRepository.class })
 class JobOpenerTest extends RepositoryTest {
 
     private static final Instant FOUND_AT = Instant.parse("2026-10-17T08:30:00Z");
@@ -42,6 +47,12 @@ class JobOpenerTest extends RepositoryTest {
     @Autowired
     private PostingFactsUpdater factsUpdater;
 
+    @Autowired
+    private RelevanceUpdater relevanceUpdater;
+
+    @Autowired
+    private UserProfileRepository profiles;
+
     private final JobDescriptionLoader loader = mock(JobDescriptionLoader.class);
     private JobOpener opener;
     private SourceConfig arbeitsagentur;
@@ -49,7 +60,7 @@ class JobOpenerTest extends RepositoryTest {
     @BeforeEach
     void setUp() {
         arbeitsagentur = sourceConfigs.findAll().getFirst();
-        opener = new JobOpener(jobs, loader, factsUpdater, Clock.fixed(NOW, ZoneOffset.UTC));
+        opener = new JobOpener(jobs, loader, factsUpdater, relevanceUpdater, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -86,6 +97,21 @@ class JobOpenerTest extends RepositoryTest {
 
         assertThat(jobs.findFacts(job, 1)).containsExactly(new JobFactResponse(FactType.EXPERIENCE, "SEVERAL_YEARS", 3.0, null,
                 true, "Mindestens 3 Jahre Berufserfahrung"));
+    }
+
+    @Test
+    void aLoadedDescriptionUpdatesTheRelevance() {
+        var profile = new UserProfile();
+        profile.setYearsExperience(1);
+        profiles.save(profile);
+        Job job = savedJob(null);
+        when(loader.load(any()))
+                .thenAnswer(call -> call.<JobPosting>getArgument(0).withDetails("Mindestens 3 Jahre Berufserfahrung", false, null));
+
+        opener.open(job);
+
+        assertThat(jobs.findMainPostingTextsOfPostings(List.of(job.getMainPosting().id())))
+                .extracting(MainPostingText::relevancePoints).containsExactly(-2);
     }
 
     @Test

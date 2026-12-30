@@ -455,7 +455,7 @@ class JobRepositoryTest extends RepositoryTest {
 
         long secondPostingId = twoPostings.getPostings().get(1).id();
         assertThat(jobs.findMainPostingTextsOfPostings(List.of(secondPostingId)))
-                .containsExactly(new MainPostingText(twoPostings.getId(), 0, "Long", "Die längere Beschreibung"));
+                .containsExactly(new MainPostingText(twoPostings.getId(), twoPostings.getMainPosting().id(), 0, "Long", "Die längere Beschreibung"));
         assertThat(jobs.findMainPostingTexts()).hasSize(2);
         assertThat(jobs.findMainPostingTextsOfPostings(List.of())).isEmpty();
     }
