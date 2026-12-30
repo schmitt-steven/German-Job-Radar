@@ -86,6 +86,9 @@ Bewerbungsformular: [Zum Bewerbungsformular](https://recruiting.example.test/job
 
 const BLOB = `Willkommen bei TecFox Du entwickelst mit Begeisterung leistungsstarke Backend-Systeme. Deine Aufgaben In Deiner Position arbeitest Du an modernen Systemen: Entwicklung von Backend-Systemen Konzeption von Microservices Das bringst Du mit Du passt besonders gut zu uns`;
 
+const LONG =
+  'Wir entwickeln seit vielen Jahren mit einem offenen Team moderne Software für Kunden in ganz Deutschland.';
+
 describe('parseDescription', () => {
   it('formats a Markdown description', () => {
     expect(outline(MARKDOWN)).toEqual([
@@ -113,7 +116,7 @@ describe('parseDescription', () => {
     ]);
   });
 
-  it('finds bare headings before bullets and keeps glued words as they are', () => {
+  it('finds bare headings before bullets and splits a heading glued to its text', () => {
     expect(outline(BULLET_DOTS)).toEqual([
       'sub Wo Du mit anpacken kannst',
       'ul 2',
@@ -121,7 +124,8 @@ describe('parseDescription', () => {
       'ul 1',
       'sub Deine Vorteile bei uns',
       'ul 2',
-      'p Warum wir?Wir sind ein offenes Team.',
+      'sub Warum wir?',
+      'p Wir sind ein offenes Team.',
     ]);
   });
 
@@ -144,7 +148,7 @@ describe('parseDescription', () => {
     });
   });
 
-  it('leaves a text without line breaks as one paragraph', () => {
+  it('leaves a short text without line breaks as one paragraph', () => {
     expect(outline(BLOB)).toEqual([`p ${BLOB}`]);
   });
 
@@ -161,7 +165,10 @@ describe('parseDescription', () => {
 
   it('does not take a sentence or contact line for a bare heading', () => {
     expect(outline('Das ist ein Satz.\n- Eins')).toEqual(['p Das ist ein Satz.', 'ul 1']);
-    expect(outline('Text\nTelefon: 0531 123\n\n- Eins')).toEqual(['p Text\nTelefon: 0531 123', 'ul 1']);
+    expect(outline('Text\nTelefon: 0531 123\n\n- Eins')).toEqual([
+      'p Text\nTelefon: 0531 123',
+      'ul 1',
+    ]);
   });
 
   it('turns bold text inside a line into bold spans', () => {
@@ -189,6 +196,90 @@ describe('parseDescription', () => {
       { text: 'an uns', isBold: false, href: null },
       { text: ' und ', isBold: false, href: null },
       { text: 'hier', isBold: false, href: 'http://a.test' },
+    ]);
+  });
+
+  it('finds headings that are followed by text', () => {
+    expect(outline(`Vergütung\n\n${LONG}`)).toEqual(['sub Vergütung', `p ${LONG}`]);
+    expect(outline(`Attraktive Konditionen\n${LONG}`)).toEqual([
+      'sub Attraktive Konditionen',
+      `p ${LONG}`,
+    ]);
+    expect(outline('Dein Kontakt\n\nErika Mustermann\nTelefon: 0531 123')).toEqual([
+      'sub Dein Kontakt',
+      'p Erika Mustermann\nTelefon: 0531 123',
+    ]);
+  });
+
+  it('does not take an address or a phone number for a heading', () => {
+    expect(outline('Beispiel GmbH\nBeispielweg 2\n38114 Braunschweig')).toEqual([
+      'p Beispiel GmbH\nBeispielweg 2\n38114 Braunschweig',
+    ]);
+    expect(outline('**+49 (531) 17 52**\nbei Fragen')).toEqual(['p +49 (531) 17 52\nbei Fragen']);
+    expect(outline('**www.example.test/jobs**')).toEqual(['p www.example.test/jobs']);
+  });
+
+  it('separates a heading from the text on the same line', () => {
+    expect(outline(`Über uns: ${LONG}`)).toEqual(['sub Über uns', `p ${LONG}`]);
+    expect(outline(`Über uns${LONG}`)).toEqual(['sub Über uns', `p ${LONG}`]);
+    expect(outline('Arbeitsort: Braunschweig')).toEqual(['p Arbeitsort: Braunschweig']);
+  });
+
+  it('separates sentences that lost their line break, but no names', () => {
+    expect(outline('Bewirb Dich jetzt bei uns!Lade Deine Bewerbung hoch.')).toEqual([
+      'p Bewirb Dich jetzt bei uns!',
+      'p Lade Deine Bewerbung hoch.',
+    ]);
+    const names =
+      'Kenntnisse in ASP.Net Core, Microsoft.Net Core, Node.js und JavaScript, z.B. React.';
+    expect(outline(names)).toEqual([`p ${names}`]);
+    const start = `JavaScript Entwickler ${LONG}`;
+    expect(outline(start)).toEqual([`p ${start}`]);
+  });
+
+  it('turns bullets inside a line into a list', () => {
+    expect(outline('Deine Aufgaben: · Java· Kafka (z. B. Streams)· Docker')).toEqual([
+      'sub Deine Aufgaben',
+      'ul 3',
+    ]);
+    expect(outline('Dein Profil:✓ Studium.✓ Erfahrung.')).toEqual(['sub Dein Profil', 'ul 2']);
+    expect(outline('Berlin · Vollzeit · 40 Stunden')).toEqual(['p Berlin · Vollzeit · 40 Stunden']);
+  });
+
+  it('cuts a long text without line breaks at known headings', () => {
+    const text = `${LONG} ${LONG} ${LONG} Deine Aufgaben ${LONG} Das bringst Du mit ${LONG} ${LONG}`;
+    expect(outline(text)).toEqual([
+      `p ${LONG} ${LONG} ${LONG}`,
+      'sub Deine Aufgaben',
+      `p ${LONG}`,
+      'sub Das bringst Du mit',
+      `p ${LONG} ${LONG}`,
+    ]);
+  });
+
+  it('shows a paragraph marked as a heading as text', () => {
+    expect(outline(`## Dein neuer Job. ${LONG} ${LONG}`)).toEqual([
+      'h2 Dein neuer Job.',
+      `p ${LONG} ${LONG}`,
+    ]);
+  });
+
+  it('joins a sentence cut by a blank line', () => {
+    expect(
+      outline(
+        'Bei Fragen zu einer unserer Stellenausschreibungen\n\noder dem Bewerbungsprozess helfen wir Dir gerne!',
+      ),
+    ).toEqual([
+      'p Bei Fragen zu einer unserer Stellenausschreibungen oder dem Bewerbungsprozess helfen wir Dir gerne!',
+    ]);
+  });
+
+  it('drops check marks in bullets, empty marks and italic underscores', () => {
+    const [list] = parseDescription('- **✓**Java\n- \n\n##');
+    expect(list.kind === 'list' && list.items.map(plain)).toEqual(['Java']);
+    expect(outline('- **✓**Java\n- \n\n##')).toEqual(['ul 1']);
+    expect(outline('Der Ort, an dem _du_ mit snake_case_namen wächst.')).toEqual([
+      'p Der Ort, an dem du mit snake_case_namen wächst.',
     ]);
   });
 

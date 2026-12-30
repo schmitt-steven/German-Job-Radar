@@ -1,5 +1,8 @@
 // Turns a stored description into blocks (paragraphs, lists, headings).
 
+import { BULLET, MARKDOWN_HEADING, descriptionLines } from './description-lines';
+import { isKnownHeading } from './known-headings';
+
 export interface Span {
   text: string;
   isBold: boolean;
@@ -7,23 +10,12 @@ export interface Span {
   href: string | null;
 }
 
-export type DescriptionBlock =
-  | { kind: 'heading'; level: number; spans: Span[] }
-  | { kind: 'subheading'; spans: Span[] }
-  | { kind: 'paragraph'; spans: Span[] }
-  | { kind: 'list'; items: Span[][] };
+export type DescriptionBlock<S = Span> =
+  | { kind: 'heading'; level: number; spans: S[] }
+  | { kind: 'subheading'; spans: S[] }
+  | { kind: 'paragraph'; spans: S[] }
+  | { kind: 'list'; items: S[][] };
 
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' ',
-};
-
-const MARKDOWN_HEADING = /^(#{1,6})\s+(\S.*)$/;
-const BULLET = /^\s*[-*•·–]\s+(\S.*)$/;
 const BOLD_ONLY = /^\*{2,3}([^*]+?)\*{2,3}\s*:?$/;
 const END_PUNCTUATION = /[.,;!?:]$/;
 const OPENING_QUOTE = /^[„"“‚'»]/;
@@ -33,18 +25,15 @@ const MAX_BOLD_ONLY = 90;
 const MAX_CAPS = 80;
 const MAX_COLON = 70;
 const MAX_BARE = 60;
+const MAX_JOB_TITLE = 80;
+/** Shorter text below a short line can be the next line of an address. */
+const MIN_TEXT_BELOW = 80;
 
-function cleanUp(text: string): string {
-  return text
-    .replace(/&#x([0-9a-f]+);|&#(\d+);|&([a-z]+);/gi, (entity, hex, decimal, name) => {
-      if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? entity;
-      const code = hex ? parseInt(hex, 16) : parseInt(decimal, 10);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-    })
-    .replace(/\r/g, '')
-    .replace(/ /g, ' ')
-    .replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, '$1');
-}
+// A web or mail address, or a phone number
+const CONTACT = /https?:|www\.|@|\]\(|^[^\p{L}]*$/iu;
+const JOB_TITLE = /^\p{Lu}.*\((?:[mwdfxgi]\s?\/\s?){1,3}[mwdfxgi]\)$/u;
+/** "**✓** Text" in a list that already has bullets */
+const CHECK_MARK = /^\**[✓✔]\**\s*/;
 
 function isCapsLine(line: string): boolean {
   if (line.length > MAX_CAPS || OPENING_QUOTE.test(line) || line.startsWith('#')) return false;
@@ -76,11 +65,46 @@ function parseSpans(text: string): Span[] {
 }
 
 function withoutColon(text: string): string {
-  return text.replace(/\s*:$/, '');
+  return text.trim().replace(/\s*:$/, '');
+}
+
+/** The text without `**`, which says nothing about a line that is only partly bold. */
+function withoutBold(text: string): string {
+  return text.replace(/\*{2,}/g, '').trim();
+}
+
+function isSentenceEnd(line: string): boolean {
+  return /[.!?]$/.test(line);
+}
+
+/** A short line without any mark, told by its words or by what stands around it. */
+function isBareHeading(line: string, previous: string, next: string | undefined): boolean {
+  const text = withoutBold(line);
+  if (isKnownHeading(withoutColon(text))) return true;
+  if (text.length <= MAX_JOB_TITLE && JOB_TITLE.test(text) && !text.includes('. ')) return true;
+  if (next === undefined || text.length > MAX_BARE || line.startsWith('#')) return false;
+
+  const isQuestion = /^\p{Lu}[^.!?:]*\?$/u.test(text);
+  if (END_PUNCTUATION.test(text) && !isQuestion) return false;
+  const isStart = previous === '';
+  if (BULLET.test(next)) return isStart || isSentenceEnd(previous) || BULLET.test(previous);
+  if (!isStart || !/^[\p{Lu}\d]/u.test(text)) return false;
+  if (isQuestion) return true;
+  return next.length >= MIN_TEXT_BELOW && /^[\p{Lu}*„"]/u.test(next) && !/: /.test(text);
+}
+
+function isSubheading(line: string, previous: string, next: string | undefined): boolean {
+  if (CONTACT.test(line)) return false;
+  return (
+    (line.length <= MAX_BOLD_ONLY && BOLD_ONLY.test(line)) ||
+    isCapsLine(line) ||
+    (line.length <= MAX_COLON && line.endsWith(':') && !line.includes('. ')) ||
+    isBareHeading(line, previous, next)
+  );
 }
 
 export function parseDescription(description: string): DescriptionBlock[] {
-  const lines = cleanUp(description).split('\n');
+  const lines = descriptionLines(description);
   const blocks: DescriptionBlock[] = [];
   let paragraph: string[] = [];
 
@@ -91,11 +115,7 @@ export function parseDescription(description: string): DescriptionBlock[] {
     }
   };
 
-  const nextNonBlank = (from: number): string | undefined =>
-    lines.slice(from).find((line) => line.trim() !== '');
-
-  lines.forEach((raw, index) => {
-    const line = raw.trim();
+  lines.forEach((line, index) => {
     if (!line) {
       flushParagraph();
       return;
@@ -104,37 +124,25 @@ export function parseDescription(description: string): DescriptionBlock[] {
     const heading = MARKDOWN_HEADING.exec(line);
     if (heading) {
       flushParagraph();
-      blocks.push({ kind: 'heading', level: heading[1].length, spans: parseSpans(heading[2]) });
+      const text = withoutColon(withoutBold(heading[2]));
+      blocks.push({ kind: 'heading', level: heading[1].length, spans: parseSpans(text) });
       return;
     }
 
-    const bullet = BULLET.exec(raw);
+    const bullet = BULLET.exec(line);
     if (bullet) {
       flushParagraph();
-      const item = parseSpans(bullet[1].trim());
+      const item = parseSpans(bullet[1].trim().replace(CHECK_MARK, ''));
       const previous = blocks[blocks.length - 1];
       if (previous?.kind === 'list') previous.items.push(item);
       else blocks.push({ kind: 'list', items: [item] });
       return;
     }
 
-    const boldOnly = line.length <= MAX_BOLD_ONLY ? BOLD_ONLY.exec(line) : null;
-    const isBlankBefore = index === 0 || lines[index - 1].trim() === '';
-    const next = nextNonBlank(index + 1);
-    const isSubheading =
-      boldOnly !== null ||
-      isCapsLine(line) ||
-      (line.length <= MAX_COLON && line.endsWith(':') && !line.includes('. ')) ||
-      (line.length <= MAX_BARE &&
-        !END_PUNCTUATION.test(line) &&
-        !line.startsWith('#') &&
-        isBlankBefore &&
-        next !== undefined &&
-        BULLET.test(next));
-
-    if (isSubheading) {
+    const next = lines.slice(index + 1).find((other) => other !== '');
+    if (isSubheading(line, lines[index - 1] ?? '', next)) {
       flushParagraph();
-      blocks.push({ kind: 'subheading', spans: parseSpans(withoutColon(boldOnly?.[1] ?? line)) });
+      blocks.push({ kind: 'subheading', spans: parseSpans(withoutColon(withoutBold(line))) });
       return;
     }
 
