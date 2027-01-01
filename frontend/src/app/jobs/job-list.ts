@@ -126,6 +126,31 @@ const TITLES: Record<JobView, string> = {
       .heading {
         padding-top: var(--column-padding);
       }
+
+      /* Fades the cards out at the bottom edge, except at the end of the list. Takes no space, like the scroll bar. */
+      :host::after {
+        content: '';
+        flex: none;
+        position: sticky;
+        /* Reaches into the list's bottom padding. */
+        bottom: calc(-1 * var(--space-8));
+        z-index: 2;
+        height: var(--space-10);
+        margin: calc(-1 * var(--space-10) - var(--space-4)) calc(-1 * var(--tab-reach)) 0
+          calc(-1 * var(--column-padding));
+        background: linear-gradient(rgba(18, 17, 15, 0), var(--bg-page));
+        opacity: 0;
+        pointer-events: none;
+        animation: fade-out linear both;
+        animation-timeline: scroll();
+        animation-range: calc(100% - 64px) 100%;
+      }
+    }
+
+    @keyframes fade-out {
+      from {
+        opacity: 0.7;
+      }
     }
 
     h1 {

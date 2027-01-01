@@ -90,8 +90,12 @@
 
   --shadow-panel: 0 1px 2px rgba(10, 6, 2, 0.35), 0 12px 32px -8px rgba(10, 6, 2, 0.5),
     0 32px 64px -24px rgba(10, 6, 2, 0.45);
-  --shadow-card: 0 1px 2px rgba(10, 6, 2, 0.3), 0 4px 14px -4px rgba(10, 6, 2, 0.35);
-  --shadow-card-hover: 0 2px 4px rgba(10, 6, 2, 0.3), 0 14px 30px -10px rgba(10, 6, 2, 0.55);
+  /* Raised card effect */
+  --sheen-card: linear-gradient(rgba(255, 240, 220, 0.015), rgba(255, 240, 220, 0) 70%);
+  --edge-card: 0 -1px 0 rgba(255, 240, 220, 0.03), 0 1px 0 rgba(0, 0, 0, 0.3);
+  --shadow-card: var(--edge-card), 0 1.5px 3px rgba(0, 0, 0, 0.175), 0 6px 10px -8px rgba(0, 0, 0, 0.35);
+  --shadow-card-hover: var(--edge-card), 0 2px 4px rgba(10, 6, 2, 0.3),
+    0 14px 30px -10px rgba(10, 6, 2, 0.55);
 
   /* Wide layout (columns that scroll on their own) starts at 1220px, where the three columns fit. */
   --top-bar-height: 65px;

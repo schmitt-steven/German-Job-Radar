@@ -106,7 +106,7 @@ const STATUS_TAGS: Record<JobStatus, StatusTag | null> = {
       padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
       border: 1px solid transparent;
       border-radius: var(--radius-card);
-      background-color: var(--bg-card);
+      background: var(--sheen-card) border-box var(--bg-card);
       box-shadow: var(--shadow-card);
       transition:
         background-color 0.18s,

@@ -68,7 +68,7 @@ const SECTIONS = [
       padding: var(--space-3) var(--space-4);
       border: 1px solid transparent;
       border-radius: var(--radius-card);
-      background-color: var(--bg-card);
+      background: var(--sheen-card) border-box var(--bg-card);
       box-shadow: var(--shadow-card);
       color: var(--text-strong);
       font-size: var(--text-md);

@@ -36,7 +36,7 @@ import { formatRunTime } from './run-time';
       gap: var(--space-1);
       padding: var(--space-3) var(--space-4);
       border-radius: var(--radius-card);
-      background-color: var(--bg-card);
+      background: var(--sheen-card) border-box var(--bg-card);
       box-shadow: var(--shadow-card);
       transition:
         background-color 0.18s,

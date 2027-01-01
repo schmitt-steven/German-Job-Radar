@@ -240,6 +240,12 @@ function withSelectedValue(options: string[], picked: string | null): string[] {
       }
     }
 
+    @keyframes fade-in {
+      to {
+        opacity: 0.7;
+      }
+    }
+
     /* Same breakpoint as --top-bar-height in tokens.css. */
     @media (min-width: 1220px) {
       :host {
@@ -258,9 +264,21 @@ function withSelectedValue(options: string[], picked: string | null): string[] {
         left: 0;
         right: 0;
         top: 100%;
-        height: 16px;
+        height: var(--space-4);
         background: linear-gradient(var(--bg-page), rgba(18, 17, 15, 0));
         pointer-events: none;
+      }
+
+      /* Older web views keep the short fade, which fits in the gap above the first card. */
+      @supports (animation-timeline: scroll()) {
+        /* Reaches over the first card, so it only shows once the list is scrolled. */
+        :host::after {
+          height: var(--space-10);
+          opacity: 0;
+          animation: fade-in linear both;
+          animation-timeline: scroll();
+          animation-range: 0 64px;
+        }
       }
     }
   `,
